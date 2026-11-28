@@ -1,0 +1,777 @@
+---
+title: "GDAA1001Project1_Hettinga"
+output: html_document
+editor_options: 
+  markdown: 
+    wrap: sentence
+---
+
+# GDAA1001 Project 1:
+
+By: Jakobus Hettinga
+
+Date created: Nov. 3, 2026
+
+Date submitted: Nov. 14, 2026
+
+In Project 1, you will design and build an ETL (Extract, Transform, Load) pipeline for a geospatial dataset of your choosing.
+The focus is on the first two stages: extracting the data and transforming it into a clean, tidy dataset that is ready for analysis.
+The Load stage is optional (see below)
+
+The project focuses on 6 learning outcomes which comprise the main outline and structure of this notebook.
+
+## Data Extraction
+
+### Independently locate, assess, and extract a vector geospatial dataset relevant to a specific analysis goal.
+
+On a previous project, I explored many datasets in the GEO.ca repository.
+Therefore, I began exploring some datasets from there.
+My background is in Natural Resource Management, so I began by filtering that datasets available by organization, starting with NRCanada and Environment and Climate Change.
+However, I decided, after exploring some data hosted here to also explore the data repositories for my province, Newfoundland and Labrador.
+Eventually, I began searching key terms in datasets that interested me on Geo.ca, and that led me to a Canadian Wildlife Service Atlantic Colonial Waterbirds dataset.
+I loaded this dataset into my R-studio session but discovered, it was not at all what I was hoping.
+I have saved it for maybe a future project, but in doing so, I discovered another dataset by Environment and Climate Change Canada.
+
+The dataset for this project is the "Canadian Breeding Birds Census (BBC)." This dataset encompasses 928 breeding bird plot surveys across 640 plots across Canada.
+This dataset spoke to me as a avid bird watcher and concerned citizen of the global decline of bird populations in the past century due to habitat loss and global climate change.
+Therefore, I think this dataset may be interesting to work with to perhaps explore regional fluctuations in bird biodiversity and populations.
+
+More information about the dataset can be found here:
+
+<https://open.canada.ca/data/en/dataset/0a2dfadd-57eb-4d64-a56d-ff53c431aaaa>
+
+But I will touch on some of the metadata and columns throughout this notebook.
+
+### Build an extraction process that runs entirely from code, so that anyone can reproduce it.
+
+To begin the extraction process, we will first load the relevant packages required for the ETL pipeline.
+The following code chunk will run these packages and install packages of the user does not already have them installed.
+
+```{r setup}
+# install any packages you don't have yet (packages you already have are skipped)
+pkgs <- c("jsonlite", "here", "sf", "tidyverse", "stringr")
+
+missing_pkgs <- setdiff(pkgs, rownames(installed.packages()))
+if (length(missing_pkgs) > 0) install.packages(missing_pkgs)
+
+library(jsonlite)
+library(tidyverse)
+library(sf)
+library(here)
+library(stringr)
+
+
+```
+
+This code chunk did two things, first it checked if the user had the packages installed and installed them if not, and second, it loaded them into the current R session.
+Ok, now we can start!
+
+The data itself is stored as a few different formats on the Open Data portal, but it can be accessed as a csv file from a URL, which I feel is the most easy and fool-proof way of loading the data into the current session.
+The following code-chunk does this in two steps, defining the URL the .csv is referenced to, and then saving the data as a dataframe using the `read_delim` function on this URL.
+Once it is loaded we can explore the dimensions of the dataset.
+
+```{r load raw data}
+#publicly accessible data
+BirdsCensusURL <- "https://data-donnees.az.ec.gc.ca/api/file?path=%2Fspecies%2Fassess%2Fcanadian-breeding-bird-census-plots%2FCanadianBreedingBirdCensusPlots_ParcellesDeRecensementDesOiseauxNicheursDuCanada.csv"
+#encoding was required because of accents in multiple fields.
+BirdsCensusRaw <- read_delim(BirdsCensusURL, delim = ",", locale = readr::locale(encoding = "latin1"))
+
+dim(BirdsCensusRaw)
+```
+
+Using the `Dim()` function, we can see that the dataset has 928 rows and 57 columns.
+This is consistent with information we know about the dataset from the aforementioned (and linked) documentation.
+It covers 928 breeding bird plots across multiple decades, so one row should represent one census survey.
+
+57 columns is a lot of columns; we can take a look at the names of each of these columns using the `names()` function.
+
+```{r}
+names(BirdsCensusRaw)
+```
+
+Here we see a little bit about how the data was compiled.
+We can see from the columns entitled "TITLE", "PUBYEAR", "CITATION", "JOURNAL", etc. which indicates that the census data was sourced from different academic studies of each plot, and these columns refer back to these sources.
+
+This dataset records a lot of information about the surveys themselves, such as what year they took place, which province they were located in, what the habitat/ecoregion they were located in, and other habitat information such as canopy information, whether vegetation information was also included in the study, if there was water nearby, etc.
+Information about each of these and much more is available on the report posted on the open data portal (<https://data-donnees.az.ec.gc.ca/data/species/assess/canadian-breeding-bird-census-plots/?lang=en>)
+
+Finally, we can see that there are latitude and longitude fields, which, unfortunately, are recorded without a defined CRS.
+They are reported in DD.MM.SS, however, for locations without given latitude longitude, the data was imputed with approximate location of DD.MM.
+This is information gathered from the supporting documentation.
+
+Finally, the ecological information of the bird communities are recorded in the following columns; TOTSPP (Total species recorded), and TOTDENS (Total Density, n/km\^2).
+A supplemental dataset for each individual species from each record is also available, which lists the species name, genus, and species scientific name, as well as the individual density of each species, with the record number acting as the key between both datasets.
+We will come back to this later in this notebook.
+
+Before continuing, we will examine whether or not this dataset fits the requirements of the project.
+
+-   **Size**: At least 200 rows as extracted.
+
+    -   Yes, this dataset had 928 rows.
+
+-   **Variables:** At least five true variables of mixed types
+
+    -   Yes, we will extract `RECNO` (Unique identifier) `YEAR` (Numeric) `PROVINCE` (Categorical) `TOTSPP` (Numeric) `TOTDENS` (Numeric) `HABCODE` (Categorical) `HABNAME` (Categorical) `WATER` (Logical)
+
+-   **A spatial component**: Vector based
+
+    -   Yes the dataset has Latitude and Longitude components in likely the WGS84 CRS (this is discussed later in the notebook)
+
+Ok, so now that we have explored the dataset, and begun to understand the data we have, lets begin with the data cleaning and tidying.
+
+## Transformation
+
+### Apply data cleaning techniques to handle missing values, ensure consistency, and correct errors in a geospatial dataset.
+
+Firstly, dealing with 57 columns is a pain, and many of these columns are no use to us to explore trends in bird populations and densities across Canada, namely the information about the data source.
+We can use the select function to filter out a lot of the columns and we are left with a more condensed dataset.
+
+For our purposes, we will primarily look at the bird densities and diversity, year and geographic components, and habitat information such as the habitat code and description, stand age, and whether the location has water present, and the record number.
+
+```{r}
+#Cond means "condensed"
+BirdsCensusCond <- BirdsCensusRaw %>% 
+  select(c(RECNO,YEAR,PROVINCE,LAT_N,LONG_W,TOTSPP,TOTDENS,HABNAME,HABCODE1,STANDAGE,WATER))
+
+head(BirdsCensusCond)
+```
+
+The data now only has 9 columns which is much easier viewed in the session.
+However, when we viewed the data before using `head()`, some of the columns were not cast properly by R when it was loaded into the session.
+Of these 9 columns, the `RECNO` `WATER` `HABCODE1` and `LAT_N`,`LONG_W` columns needed adjusting, and we can make an entire new column for habitat type using the habitat codes.
+
+The habitat codes are written as three number strings with each subsequent number increasing the specificity of the habitat type.
+For example with the code "123", the 1 represents the general habitat type ("Broad-leafed forest/woodland" in this case), the 2 represents the dominant habitat sub-type ("Maple/Beech/Yellow Birch" for this example), and the 3 represents a further classification ("Young" for this code).
+Therefore, by classifying the codes based on the first number, we can create a pretty meaningful categorical field for plots across a range of habitat types.
+
+Before we begin recasting and classifying the data, we should check to see which columns have missing values.
+A few `NA` values appeared in the previous code-chunk for the `STANDAGE` field, so we should check to see if there are any other missing values.
+
+```{r}
+BirdsCensusCond %>% 
+  summarise(across(everything(), ~ sum(is.na(.x)))) %>% 
+  pivot_longer(everything(), names_to = "Field Name", values_to = "Count")
+```
+
+From this we notice we are missing a lot of values in the `HABCODE1` field and the majority of the values in the `STANDAGE` field are `NA`.
+For the latter, this is mentioned in the documentation that stand age was only included for those studies which measured it, so this implies that the stand age was not included in many of the surveys and therefore we wont use it as a categorical variable in the dataset since there are so many missing values.
+However, for `HABCODE1` and the one value in `HABNAME` we can investigate and see if we can fix any missing values.
+
+```{r}
+BirdsCensusCond %>% 
+  filter(is.na(HABCODE1)) %>% 
+  select(HABNAME, HABCODE1, YEAR)
+```
+
+As for `HABCODE1`, we can see that the corresponding `HABNAME` relate to mixed habitat types (urban woodlots, wetland woodlots, wet grassy marsh, etc.).
+Therefore, we can do ok by storing these missing values as a mixed habitat code.
+We will do this in a following code chunk along with some other reclassifying and recasting.
+
+```{r}
+BirdsCensusCond %>% 
+  filter(is.na(HABNAME)) %>% 
+  select(HABNAME, HABCODE1, YEAR)
+```
+
+We can also see that the one value which is missing a `HABNAME` does have a `HABCODE`, and therefore, using the documentation, we can add that value back.
+It shows that the code with the missing `HABNAME` is 232, which corresponds to the habitat type "Eastern Hemlock/Cedar/Pine", so we can input that value.
+
+We can, however, explore the `HABNAME` column too and take a look at each entry, just to ensure there are no hidden unknown values which we did not find in addition to the one `NA` value.
+
+```{r}
+BirdsCensusCond %>%    
+  group_by(HABNAME) %>%    
+  count(HABNAME) %>%    
+  ungroup()
+```
+
+There are 577 different `HABNAME` values, almost one for every two records, so this column does not provide very useful information.
+The data spans just over 600 plots, so that's almost a new habitat name for each plot.
+This may be useful contextual information but turns out to be very unimportant for explaining any trends across multiple plots, we can remove this from the dataset since it is not useful to us.
+
+We should also check to see what the values for the `WATER` column are.
+
+```{r}
+BirdsCensusCond %>% 
+  group_by(WATER) %>% 
+  count(WATER) %>% 
+  ungroup()
+```
+
+We can see this column only has the two inputs suggesting that recasting this variable as True and False would work perfectly.
+
+We can check the province codes the same way.
+
+```{r}
+BirdsCensusCond %>% 
+  group_by(PROVINCE) %>% 
+  count(PROVINCE) %>% 
+  ungroup()
+```
+
+We can see there are no errors with the province column.
+We can also see some interesting trends, namely that the vast majority of bird sites are in Ontario, which we need to consider when we are doing any statistical or visual analysis.
+Also, as noted in the documentation, all provinces and territories are represented in the dataset except PEI.
+
+We can also get the summary statistics for the year column to see if any year values are formatted badly.
+The years are written out in full, so if there are year cells that are abreviated or shortened, this will cause some strange summary statistics.
+This is what the following code chunk does.
+
+```{r}
+summary(BirdsCensusCond$YEAR)
+```
+
+We can see that the earliest survey was 1929 and the latest recorded in the dataset is 1993.
+All the year cells seem to be formatted correctly.
+
+Finally, we should check to see if all the record numbers are unique from each other since these are the unique identifiers of the dataset.
+We can do this with the following code chunk.
+
+```{r}
+n_distinct(BirdsCensusCond$RECNO) == nrow(BirdsCensusCond)
+```
+
+The number of distinct id numbers equals the number of rows in the dataset, which means that the each entry has a unique id.
+
+Finally, just to investigate the data a little bit, we can examine the summary statistics for the `TOTSPP` and `TOTDENS` columns.
+
+```{r}
+BirdsCensusCond %>% 
+  select(TOTSPP, TOTDENS) %>% 
+  summary()
+```
+
+The `TOTSPP` column has some pretty standard statistics.
+This column reports the total number of species at each location, and ranges from 1 to 50, with a slight positive skew on the data as the slightly larger than the median.
+The `TOTDENS` column however, is showing some problems with potential outliers.
+This column is the total bird density as n/km\^2.
+There is at least one extreme outlier, which have pulled the mean beyond even the 3rd quartile.
+We can sort these in descending order and see how the top values are looking.
+
+```{r}
+BirdsCensusCond %>% 
+  arrange(desc(TOTDENS)) %>% 
+  select(RECNO, YEAR, TOTDENS) %>% 
+  head(10)
+  
+```
+
+It seems there are few very high values in the top 3 values.
+These may be outliers of the data, but we will not worry so much about them since our goal is to clean and tidy the data, and this will be addressed in the second part of the project, but it is nonetheless good to know this.
+
+The last thing to do is look at the latitude and longitude values.
+There are very strangely formatted in this dataset as DD.MM.{SS}.
+Therefore, we will need to do some quick calculations to convert these to decimal degree format.
+Additionally, the `LONG_W` data is the value west of the Prime Meridian, so we need to convert these values to negative values.
+
+```{r}
+BirdsCensusCond %>% 
+  arrange(LAT_N) %>% 
+  select(RECNO, LAT_N, LONG_W) %>% 
+  head(10)
+```
+
+Ok, so our list of cleaning activities are as follows:
+
+-   Adapt the `WATER` column to recast into a logical data type.
+
+-   Recast `HABCODE1` as a character rather than numeric since they are codes and not ordinal values.
+
+    -   create a `HABTYPE` field where the values are classified based on the first character of the `HABCODE1` field. Recast this column as a factor.
+
+-   Recast `RECNO` as characters rather than numeric.
+
+-   Recast `PROVINCE` as a factor.
+
+-   Fix the `LAT_N` and `LONG_W` fields so they are written as decimal degrees.
+
+-   Drop the columns we no longer need.
+
+```{r}
+BirdsCensusCleaned <- BirdsCensusCond %>% 
+  mutate(
+    #fix logical type of Water field
+    WATER = case_when(
+      WATER == "Y"     ~ TRUE,
+      WATER == "N"     ~ FALSE,
+      is.na(WATER)     ~ NA,
+    ),
+    #make habitat type field with simplified factors
+    HABCODE1 = as.character(HABCODE1),
+    HABTYPE = case_when(
+      startsWith(HABCODE1, "1")  ~ "Broad-leafed forest/Woodland",
+      startsWith(HABCODE1,"2")   ~"Conifer and Mixed forest/woodland",
+      startsWith(HABCODE1,"3")   ~"Wetlands",
+      startsWith(HABCODE1,"4")   ~"Open Land",
+      startsWith(HABCODE1,"5")   ~"Urban Area",
+      is.na(HABCODE1)            ~"Mixed",
+      .default = "Other"
+    ),
+    HABTYPE = as.factor(HABTYPE),
+    #recast Record Num as character
+    RECNO = as.character(RECNO),
+    #fix lat and long format
+    LATDD = str_split_i(LAT_N, pattern = "\\.",1),
+    LATMM = str_split_i(LAT_N, pattern = "\\.",2),
+    LATSS = ifelse(!is.na(str_split_i(LAT_N, pattern = "\\.",3)), str_split_i(LAT_N, pattern = "\\.",3), "00"),
+    LATITUDE = as.numeric(LATDD) + (as.numeric(LATMM)/60) + (as.numeric(LATSS)/60),
+    LONGDD = str_split_i(LONG_W, pattern = "\\.",1),
+    LONGMM = str_split_i(LONG_W, pattern = "\\.",2),
+    LONGSS = ifelse(!is.na(str_split_i(LONG_W, pattern = "\\.",3)), str_split_i(LONG_W, pattern = "\\.",3), "00"),
+    LONGITUDE = (as.numeric(LONGDD) + (as.numeric(LONGMM)/60) + (as.numeric(LONGSS)/60))*-1
+  ) %>% 
+  #remove extra fields including standage (too many missing values)
+  select(-c(LATDD, LATMM, LATSS, LONGDD, LONGMM, LONGSS, STANDAGE, HABNAME))
+  
+
+head(BirdsCensusCleaned)
+```
+
+Using the `head()` function, we can now see that all the columns are recast properly and that everything worked perfectly.
+The `LAT_N` and `LONG_W` columns were kept for the following code chunk to verify everything converted over properly.
+
+```{r}
+#check Lat Long conversion
+BirdsCensusCleaned %>% 
+  select(LAT_N, LATITUDE, LONG_W, LONGITUDE)
+```
+
+We needed to convert the latitude and longitude values that are stored as characters in the form "DD.MM.{SS}" where SS is only provided where applicable.
+This was achieved using a `stringr` function to split the value using the periods.
+Each value of the coordinate was saved to a separate field, with an `ifelse()` to impute a zero value if the seconds are absent.
+Then, the coordinates were calculated as decimal degrees, then the intermediate fields were dropped using the `select()` function.
+We can print only the original and converted fields to ensure everything lines up and everything looks good.
+Additionally, we converted the Longitudes to negative values by multiplying by -1.
+
+We should also check the HABTYPE was properly converted.
+
+```{r}
+#check HABCODE conversions
+BirdsCensusCleaned %>% 
+  filter(HABTYPE == "Mixed") %>% 
+  select(RECNO, HABCODE1, HABTYPE)
+```
+
+We can also use a few filter functions to see what happened with the `HABCODE1` case...when function.
+Looking at the output, it seems that all the NAs did get converted to a `Mixed` category, which is what was intended.
+
+```{r}
+BirdsCensusCleaned %>% 
+  filter(HABTYPE == "Other") %>% 
+  select(RECNO, HABCODE1, HABTYPE)
+```
+
+And here we see that there were no values placed in the defaulted "other" bin, meaning we did not miss any values that did not get caught in the case...when sequence..
+
+```{r}
+#check to see if the missing values are dealt with now
+BirdsCensusCleaned %>% 
+  summarise(across(everything(), ~ sum(is.na(.x)))) %>% 
+  pivot_longer(everything(), names_to = "Field Name", values_to = "Count")
+```
+
+Additionally, we use the summary and count functions to verify the missing value in `HABNAME` was imputed and there are no more missing values in that field.
+Note, it still appears that there are NA values in `HABCODE1` but that is because we never changed the values in that column, only recast them into `HABTYPE` column.
+We can actually remove this column now, as well as the old Latitude and Longitude columns so the data is nice and succinct.
+
+```{r}
+BirdsCensusCleaned<-BirdsCensusCleaned %>% 
+  select(-c(HABCODE1, LAT_N, LONG_W))
+         
+names(BirdsCensusCleaned)
+```
+
+Printed are the remaining columns and we saw above that these have no NAs and are ready for the next step of the pipeline.
+
+That means that this dataset is all clean and tidy and we can move on to setting and verifying the geometry.
+
+## Geospatial Component
+
+### Identify and document the spatial structure of a dataset, including its geometry or location fields and its coordinate reference system (CRS).
+
+Earlier in the data transformation section, we had to fix the rather unconventional method the authors recorded the latitude and longitude values of each survey site.
+We are now left with both values in decimal degrees.
+Unfortunately, after combing through the documentation of this dataset, it is not explicitly stated which coordinate system (CRS) the authors used.
+It is highly likely that they used WGS 1984 for the latitude and longitude, and we will use this system to attach a spatial component to the dataset.
+Each point with have it's own point geom feature using the decimal degrees we calculated in the earlier step.
+
+One other option would be to project the dataset to the NAD 83 CSRS projection.
+Ideally, all the points would fall within the borders of Canada and therefore will work with this projection, but we should check them anyways by printing the min and max latitude and longitude values.
+
+```{r}
+BirdsCensusCleaned %>% 
+  select(LATITUDE, LONGITUDE) %>% 
+  summary()
+```
+
+From <https://spatialreference.org/ref/epsg/4955/>, we see that the NAD83 CSRS system has WGS 84 bounds of -141.01, 38.21, -40.73, 86.46.
+Strangely the minimum latitude is outside the projection's area, which is strange since all the points should fall within the Canadian border.
+This means that at least one point is outside the Canadian scope.
+We will return to this, but for now, we should stick to WGS84.
+
+First we need to manipulate the dataset to make it into an sf object.
+4326 is the EPSG code for WGS84.
+
+```{r}
+BirdsCensusGeom <- st_as_sf(BirdsCensusCleaned, coords = c("LONGITUDE", "LATITUDE"), crs = 4326)
+
+BirdsCensusGeom
+```
+
+So now each record has a point geometry.
+We can map these using the `sf` functions.
+
+First we can check to make sure all the points have valid geometries.
+
+```{r}
+validity <- st_is_valid(BirdsCensusGeom, reason = TRUE)
+table(validity == "Valid Geometry")
+```
+
+All the points have value geometries, so we can go ahead and plot them.
+
+```{r}
+plot(st_geometry(BirdsCensusGeom))
+```
+
+If you squint, you can vaguely see the shape of Canada and how the points are distributed across the country.
+We can do better than that and by importing the Natural Earth country borders, we can get a better sense of where we are.
+We can import the data from the natural earth website like we have in previous lectures.
+
+```{r}
+ne_url <- "https://naciscdn.org/naturalearth/110m/cultural/ne_110m_admin_0_countries.zip"
+ne_zip <- here("data", "ne_110m_admin_0_countries.zip")
+ne_dir <- here("data", "ne_110m_admin_0_countries")
+
+# download the zip file (mode = "wb" matters on Windows, see below)
+download.file(ne_url, destfile = ne_zip, mode = "wb")
+
+# extract its contents into a folder of their own
+unzip(ne_zip, exdir = ne_dir)
+
+# find the .shp file among the extracted files, then read it
+ne_shp <- list.files(ne_dir, pattern = "\\.shp$", full.names = TRUE)
+ne_canada <- st_read(ne_shp) %>% 
+  filter(SOVEREIGNT == "Canada")
+
+ne_nad <- st_read(ne_shp) %>% 
+  filter(SOVEREIGNT == "Canada" | SOVEREIGNT == "United States of America")
+```
+
+We created two R objects for ne_cad, and ne_nad.
+These we will use in the below code chunks.
+The differences are that the ne_cad only contains Canada's polygon, while the ne_nad contains Canada, the US and Puerto Rico.
+
+We can overlay our points and make sure we have everything lined up properly.
+
+```{r}
+plot(st_geometry(ne_canada))
+plot(st_geometry(BirdsCensusGeom), col = 'blue', add=TRUE)
+```
+
+Most of the points seem to be placed properly, but there is also one point that seems to be extending into a little bit too south and appear out of the Canadian border.
+Lets examine which site this is by looking at the site with minimum latitude.
+
+```{r}
+BirdsCensusCleaned %>% 
+  arrange(LATITUDE) %>% 
+  select(RECNO, YEAR, PROVINCE,LATITUDE, LONGITUDE) %>% 
+  head(10)
+```
+
+Strangely there is only one entry in Ontario that is further south than the furthest south point in Canada.
+Perhaps there was an error in the Latitude conversion?
+Lets check what the latitude for this point was in the raw data.
+
+```{r}
+BirdsCensusRaw %>% 
+  filter(RECNO =="81065") %>% 
+  select(RECNO, YEAR, PROVINCE, LAT_N, LONG_W)
+```
+
+It seems that this point is also recorded as 40 degess and 25 minutes latitude.
+Since it is only one point, this could have been a data imputation problem.
+We will preserve this point in the dataset, but will remember that this point does not have accurate geometries.
+
+That being said, it may be useful to check if there are any other points that have incorrect geometries.
+We cannot check each point individually with it's reference literature, but we can take a look and see which points fall outside the Natural Earth polygon.
+
+```{r}
+BirdsCensusGeom$withinCan <- st_within(BirdsCensusGeom, ne_canada) %>% lengths >0
+
+coloursPoints <- c('red', 'blue')
+
+plot(st_geometry(ne_canada))
+plot(st_geometry(BirdsCensusGeom), col = coloursPoints[as.factor(BirdsCensusGeom$withinCan)], pch = 16, add = TRUE)
+```
+
+So there are a few points outside the Natural Earth polygon, but most of them are around the coast line.
+Therefore, most of the points that are "invalid" are likely surveys conducted offshore.
+The exemption to this is the furthest south point which we noted above.
+We can zoom into different areas to inspect.
+
+```{r}
+coloursCountries <- c('azure', 'bisque')
+plot(st_geometry(ne_nad),xlim = c(-90, -70), ylim = c(40, 50), col = coloursCountries[as.factor(ne_nad$SOVEREIGNT)])
+plot(st_geometry(BirdsCensusGeom), col = coloursPoints[as.factor(BirdsCensusGeom$withinCan)], pch = 16, add = TRUE)
+```
+
+We can see that there are a few points that fall on the US side of the border, but the Great Lakes are not present on this maps so the two more northern points near Windsor ON would fall into one of those lakes.
+The other red points are in the ocean/gulfs around the coast so these are likely offshore bird surveys.
+The one problematic point is seen clearly here.
+
+```{r}
+plot(st_geometry(ne_nad),xlim = c(-130,-100), ylim = c(45, 60), col = coloursCountries[as.factor(ne_nad$SOVEREIGNT)])
+plot(st_geometry(BirdsCensusGeom), col = coloursPoints[as.factor(BirdsCensusGeom$withinCan)], pch = 16, add = TRUE)
+```
+
+The other potentially problematic invalid points are around vancouver area, but again, these are just off the coast of Vancouver Island, so they are likely coastal surveys that fall outside the Natural Earth Polygon.
+
+Therefore, apart from the one point south of Ontario, the point geometries are all valid.
+
+We can drop the withinCan field as we only were using that for the plotting and visualization
+
+```{r}
+BirdsCensusGeom <- BirdsCensusGeom %>% 
+  select(-withinCan)
+```
+
+### Data Extraction again
+
+We may want to look at species level changes at each location, to do this we will load the species data and perform a table join using the RECNO field.
+First lets load the data.
+This dataset includes only the information about each individual species from each census, including the population density, which allows us to explore the regional differences across time by species too.
+We can also use the Species `code` in this table to use as a categorical data to accurately group the species.
+
+```{r}
+BirdsSPURL <- "https://data-donnees.az.ec.gc.ca/api/file?path=%2Fspecies%2Fassess%2Fcanadian-breeding-bird-census-plots%2FCanadianBreedingBirdCensusSpecies_EspecesDeRecensementDesOiseauxNicheursDuCanada.csv"
+
+BirdsSPRaw <- read_delim(BirdsSPURL, delim = ",", locale = readr::locale(encoding = "latin1"))
+head(BirdsSPRaw)
+#only select what we need
+BirdsSPCond <- BirdsSPRaw %>% 
+  select(RECNO, COMNAME, CODE, GENUS, "SPECIES/Espèces", DENSKM2)
+
+head(BirdsSPCond)
+```
+
+This is very similar to the first few steps of the other dataset, but we need to specify the encoding to include french accents for the `"SPECIES/Espèces"` field and only select the fields we need.
+
+### Transformation on new data
+
+Lets look for missing values but first we will examine if there is any missing data, which there is...
+
+```{r}
+BirdsSPCond %>% 
+  summarise(across(everything(), ~ sum(is.na(.x)))) %>% 
+  pivot_longer(everything(), names_to = "Field Name", values_to = "Count")
+
+
+BirdsSPCond %>% 
+  filter(is.na(GENUS))
+
+BirdsSPCond %>% 
+  filter(is.na(CODE))
+
+
+```
+
+Diving into the data, we see that there are a few Redpoll sp.
+and Anas sp.
+values (this means they cannot determine which species of redpoll or duck it was was for each survey) and only the genus was listed.
+This has causes some of the data to be inputted as NAs.
+We can fix this pretty quickly.
+For the missing code, this is because Anas sp.
+does not have a code, so this will need to be left as an NA.
+Similarly, the Redpoll sp.
+data was given the code "RE" which is not valid and we need to make that NA as these also dont have valid codes.
+
+We can quickly inspect the other fields similar to the first dataset.
+
+The RECNO field will have multiple entries of the same ID since multiple bird species of the same bird species were seen at one plot, so we will check this field when we conduct the join.
+
+We can check the code field using the summary.
+These codes should all be 4 characters long.
+
+```{r}
+BirdsSPCond %>% 
+  select(CODE) %>% 
+  summary()
+```
+
+So at least one of the codes is only 2 characters long.
+Lets filter them to see which ones have different lengths.
+
+```{r}
+BirdsSPCond %>% 
+  filter(str_length(CODE) == 2|str_length(CODE) == 3)
+```
+
+So it comes back to the unknown species of Redpoll.
+Since these are technically not species, we should realistically remove them from the dataset.
+Since we want to create a dataset where we can examine the density and population of different bird species, these data entries should not be included.
+The removal of these points (plus the one indescript duck from earlier) count to 8 entries of the over 14000 entries.
+
+Lets quickly generate the summary statistics for the `DENSK2` field.
+
+```{r}
+BirdsSPCond %>% 
+  select(DENSKM2) %>% 
+  summary()
+```
+
+Again, it seems we have probably large outliers which correspond to the three surveys outlined in the previous section with huge density numbers.
+We can take a look at the largest ones and inspect the record numbers.
+
+```{r}
+BirdsSPCond %>% 
+  arrange(desc(DENSKM2)) %>% 
+  head(10) %>% 
+  select(RECNO, DENSKM2)
+```
+
+Again we have a few really high numbers across only three surveys.
+Lets pull out the survey record numbers.
+
+```{r}
+BirdsSPCond %>% 
+  arrange(desc(DENSKM2)) %>% 
+  head(10) %>% 
+  distinct(RECNO)
+```
+
+Cross referencing the above records and we can see these are the same possible outliers we saw above.
+For now we will ignore this, but its important to take note of down the line when we want to create visual statistics.
+
+Finally, we can make the taxon field with the Scientific Name (Genus Species).
+The sp.
+in species name is fine here as those fields will be written as Carduelis sp.
+or Anas sp.
+which is valid in the scientific community.
+We can also rename the ``` "SPECIES/Esp``e``ces" ``` field so we do not have to worry about the accent character.
+There was a `TAXON` field provided in the raw dataset but it was incredibly messy and making a new one is easy with the available data.
+
+This following code chunk will fix the following:
+
+-   Recast `RECNO` to a character string type
+
+-   create `TAXON` field for better classification of bird species
+
+-   remove non-species level entries
+
+-   drop any
+
+```{r}
+BirdsSPCleaned <- BirdsSPCond %>% 
+  rename("SPECIES" = "SPECIES/Espèces") %>% 
+  mutate(
+    GENUS = replace_na(GENUS, "Carduelis"),
+    SPECIES = replace_na(GENUS, "sp."),
+    CODE = replace_when(CODE, (str_length(CODE) < 4) ~ NA),
+    TAXON = paste(GENUS, SPECIES),
+    RECNO = as.character(RECNO)
+  ) %>% 
+  filter(str_length(CODE) != 2 & !is.na(CODE))
+
+BirdsSPCleaned %>% 
+  summarise(across(everything(), ~ sum(is.na(.x)))) %>% 
+  pivot_longer(everything(), names_to = "Field Name", values_to = "Count")
+
+```
+
+We now have no more missing values and this supplemental data is all clean and tidy and ready to be joined with the new data.
+
+#### Quick table join of Species and Census tables
+
+Before we join, we should run the `anti_join()` function to see if there are any issues.
+
+```{r}
+BirdsSPCleaned %>% 
+  anti_join(BirdsCensusCleaned, join_by(RECNO == RECNO)) %>% 
+  distinct(RECNO)
+
+
+BirdsCensusCleaned %>% 
+  anti_join(BirdsSPCleaned, join_by(RECNO == RECNO)) %>% 
+  distinct(RECNO)
+
+```
+
+So three records fail to match between BirdsSP and the nine records from BirdsCensus.
+We can check to see which records these are relating to.
+
+```{r}
+BirdsSPCleaned %>% 
+  anti_join(BirdsCensusGeom, join_by(RECNO == RECNO))
+
+BirdsCensusCleaned %>% 
+  anti_join(BirdsSPCleaned, join_by(RECNO == RECNO))
+```
+
+The three surveys that do not match between SP and Census datasets correspond to 70 rows in the species dataset.
+The 9 missing RECNO keys in that are missing from the species dataset correspond to the 9 most recent surveys in the dataset from 1993.
+Unfortunately, there is nothing that we can do about this as this data must have been altered and three surveys from the survey dataset were not imputed or deleted and the species dataset is not up to date with the 9 most recent surveys.
+The only way around this is to conduct an inner join and keep just the data that is available that matches both tables.
+
+```{r}
+BirdsInnerJoined <- BirdsCensusGeom %>% inner_join(BirdsSPCleaned, join_by(RECNO)) 
+
+nrow(BirdsInnerJoined)
+nrow(BirdsSPCleaned)
+```
+
+The resulting joined table has 14696 rows, which is 70 rows less than the BirdsSPCleaned dataset, which correspond to the 70 rows across the 3 records that were left behind.
+Additionally, this dataset does not include the 9 most recent surveys, which we need should consider down the line.
+
+This is the final dataset which we have created.
+
+```{r}
+head(BirdsInnerJoined)
+```
+
+We can rename the final datasets by saving them as separate R objects.
+This way we can clearly confirm which are the final versions of each dataset since we have created a raw, condensed, cleaned, and with geometries object.
+
+```{r}
+BirdsCensusFinal <- BirdsCensusGeom
+BirdsJoinedFinal<- BirdsInnerJoined
+```
+
+### Tidy Dataset Checklist
+
+Alright, this dataset is looking very clean and tidy, lets go through the checklist:
+
+1.  Each variable is a column
+
+    Yes, each variable is separated into each column, so no column has more than one piece of data.
+
+2.  Each observation is a row
+
+    Yes, each row represents on species in each survey.
+
+3.  Each cell contains a single atomic value
+
+    Yes, each cell contains just one atomic value.
+
+Save all the data as two .rds files
+
+```{r}
+saveRDS(BirdsCensusFinal, here("data", "BirdsCensus.rds"))
+saveRDS(BirdsJoinedFinal, here("data", "BirdsJoined.rds"))
+```
+
+## Conclusion
+
+This project explored the ETL pipeline for the CWS Birds Census and Species data.
+Throughout this pipeline, the data was cleaned, the geometries were verified, and issues were outlined.
+Unfortunately, there were a few issues that we were not able to rectify, namely the geometry issue where one point extended outside the normal boundary of Canada, that a number of records were not able to joined between the Census and Species data, and that there may be some outliers in the population density fields for both datasets.
+Despite this, we have been able to create two spatial dataframes, one for each of the plots with relevant survey information and plot data such as Habitat type and bird species diversity and density, and another for each bird species with information about its specific density levels.
+Therefore, we are left with two clean and tidy dataset ready for the exploration pipelines or to be loaded into a GIS.
+
+The final datasets are `BirdsCensusFinal` and `BirdsJoinedFinal`, with the former being the census data with geometries, and the latter being the two datasets joined with an inner join including the point geometries.
+
+[AI Disclosure] No AI was used for this project.
+While I admit that AI is very useful tool in these types of projects, I did not use this resource as I feel that it hampers my learning as I learn better when I write my own code.
+Additionally, I am ever conscious of the sociological issues with AI and it's proliferation in society.
+As a Environmentalist, I also cannot ignore the incredible environmental impacts of AI.
+Therefore, for the betterment of my learning and the world, I decided not to use AI for this project.

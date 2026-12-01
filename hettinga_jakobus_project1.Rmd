@@ -105,17 +105,17 @@ We will come back to this later in this notebook.
 
 Before continuing, we will examine whether or not this dataset fits the requirements of the project.
 
--   **Size**: At least 200 rows as extracted.
+- **Size**: At least 200 rows as extracted.
 
-    -   Yes, this dataset had 928 rows.
+  - Yes, this dataset had 928 rows.
 
--   **Variables:** At least five true variables of mixed types
+- **Variables:** At least five true variables of mixed types
 
-    -   Yes, we will extract `RECNO` (Unique identifier) `YEAR` (Numeric) `PROVINCE` (Categorical) `TOTSPP` (Numeric) `TOTDENS` (Numeric) `HABCODE` (Categorical) `HABNAME` (Categorical) `WATER` (Logical)
+  - Yes, we will extract `RECNO` (Unique identifier) `YEAR` (Numeric) `PROVINCE` (Categorical) `TOTSPP` (Numeric) `TOTDENS` (Numeric) `HABCODE` (Categorical) `HABNAME` (Categorical) `WATER` (Logical)
 
--   **A spatial component**: Vector based
+- **A spatial component**: Vector based
 
-    -   Yes the dataset has Latitude and Longitude components in likely the WGS84 CRS (this is discussed later in the notebook)
+  - Yes the dataset has Latitude and Longitude components in likely the WGS84 CRS (this is discussed later in the notebook)
 
 Ok, so now that we have explored the dataset, and begun to understand the data we have, lets begin with the data cleaning and tidying.
 
@@ -273,19 +273,19 @@ BirdsCensusCond %>%
 
 Ok, so our list of cleaning activities are as follows:
 
--   Adapt the `WATER` column to recast into a logical data type.
+- Adapt the `WATER` column to recast into a logical data type.
 
--   Recast `HABCODE1` as a character rather than numeric since they are codes and not ordinal values.
+- Recast `HABCODE1` as a character rather than numeric since they are codes and not ordinal values.
 
-    -   create a `HABTYPE` field where the values are classified based on the first character of the `HABCODE1` field. Recast this column as a factor.
+  - create a `HABTYPE` field where the values are classified based on the first character of the `HABCODE1` field. Recast this column as a factor.
 
--   Recast `RECNO` as characters rather than numeric.
+- Recast `RECNO` as characters rather than numeric.
 
--   Recast `PROVINCE` as a factor.
+- Recast `PROVINCE` as a factor.
 
--   Fix the `LAT_N` and `LONG_W` fields so they are written as decimal degrees.
+- Fix the `LAT_N` and `LONG_W` fields so they are written as decimal degrees.
 
--   Drop the columns we no longer need.
+- Drop the columns we no longer need.
 
 ```{r}
 BirdsCensusCleaned <- BirdsCensusCond %>% 
@@ -314,11 +314,11 @@ BirdsCensusCleaned <- BirdsCensusCond %>%
     LATDD = str_split_i(LAT_N, pattern = "\\.",1),
     LATMM = str_split_i(LAT_N, pattern = "\\.",2),
     LATSS = ifelse(!is.na(str_split_i(LAT_N, pattern = "\\.",3)), str_split_i(LAT_N, pattern = "\\.",3), "00"),
-    LATITUDE = as.numeric(LATDD) + (as.numeric(LATMM)/60) + (as.numeric(LATSS)/60),
+    LATITUDE = as.numeric(LATDD) + (as.numeric(LATMM)/60) + (as.numeric(LATSS)/3600),
     LONGDD = str_split_i(LONG_W, pattern = "\\.",1),
     LONGMM = str_split_i(LONG_W, pattern = "\\.",2),
     LONGSS = ifelse(!is.na(str_split_i(LONG_W, pattern = "\\.",3)), str_split_i(LONG_W, pattern = "\\.",3), "00"),
-    LONGITUDE = (as.numeric(LONGDD) + (as.numeric(LONGMM)/60) + (as.numeric(LONGSS)/60))*-1
+    LONGITUDE = (as.numeric(LONGDD) + (as.numeric(LONGMM)/60) + (as.numeric(LONGSS)/3600))*-1
   ) %>% 
   #remove extra fields including standage (too many missing values)
   select(-c(LATDD, LATMM, LATSS, LONGDD, LONGMM, LONGSS, STANDAGE, HABNAME))
@@ -428,7 +428,7 @@ validity <- st_is_valid(BirdsCensusGeom, reason = TRUE)
 table(validity == "Valid Geometry")
 ```
 
-All the points have value geometries, so we can go ahead and plot them.
+All the points have valid geometries, so we can go ahead and plot them.
 
 ```{r}
 plot(st_geometry(BirdsCensusGeom))
@@ -653,20 +653,20 @@ There was a `TAXON` field provided in the raw dataset but it was incredibly mess
 
 This following code chunk will fix the following:
 
--   Recast `RECNO` to a character string type
+- Recast `RECNO` to a character string type
 
--   create `TAXON` field for better classification of bird species
+- create `TAXON` field for better classification of bird species
 
--   remove non-species level entries
+- remove non-species level entries
 
--   drop any
+- drop any
 
 ```{r}
 BirdsSPCleaned <- BirdsSPCond %>% 
   rename("SPECIES" = "SPECIES/Espèces") %>% 
   mutate(
     GENUS = replace_na(GENUS, "Carduelis"),
-    SPECIES = replace_na(GENUS, "sp."),
+    SPECIES = replace_na(SPECIES, "sp."),
     CODE = replace_when(CODE, (str_length(CODE) < 4) ~ NA),
     TAXON = paste(GENUS, SPECIES),
     RECNO = as.character(RECNO)
@@ -752,13 +752,13 @@ Alright, this dataset is looking very clean and tidy, lets go through the checkl
 3.  Each cell contains a single atomic value
 
     Yes, each cell contains just one atomic value.
-
-Save all the data as two .rds files
-
+    
+## Save Files as rds objects
 ```{r}
-saveRDS(BirdsCensusFinal, here("data", "BirdsCensus.rds"))
 saveRDS(BirdsJoinedFinal, here("data", "BirdsJoined.rds"))
+saveRDS(BirdsCensusFinal, here("data", "BirdsCensus.rds"))
 ```
+
 
 ## Conclusion
 

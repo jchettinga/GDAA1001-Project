@@ -1,8 +1,10 @@
 Geospatial Data Analytics (A) 1001 - Fall 2026
-NSCC COGS GIS Online Program
-Instructor Steven Edwards
-By Jakobus Hettinga
 
+NSCC COGS GIS Online Program
+
+Instructor Steven Edwards
+
+By Jakobus Hettinga
 
 This repository is home to the project files used to fulfill the requirements of the GDAA 1001 online course final project (Fall 2026). 
 The project is a case study into the ETL and EDA of spatial data. 
@@ -30,8 +32,12 @@ Licensing:
 This project was made for educational purposes only. 
 Anyone is able to use, copy, and modify these files with attribution to the original author (me)
 Before using this project for any external projects, check the licensing of the supporting datasets and software:
+
 -ECCC
+
 -Natural Earth
+
 -R
+
 -R Studio
     

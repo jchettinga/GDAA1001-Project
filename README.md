@@ -2,7 +2,6 @@ Geospatial Data Analytics (A) 1001 - Fall 2026
 NSCC COGS GIS Online Program
 Instructor Steven Edwards
 By Jakobus Hettinga
-Contact: hettinga.jakob@gmail.com
 
 
 This repository is home to the project files used to fulfill the requirements of the GDAA 1001 online course final project (Fall 2026). 

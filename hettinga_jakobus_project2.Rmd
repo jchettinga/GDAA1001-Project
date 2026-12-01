@@ -1,0 +1,410 @@
+---
+title: "GDAA1001Project2_Hettinga"
+output: html_document
+editor_options: 
+  markdown: 
+    wrap: sentence
+    
+engine: knitr
+knitr:
+  opts_chunk: 
+    R.options:
+      width: 120
+---
+
+# GDAA 1001 Project 2 - EDA
+
+By: Jakobus Hettinga Date created: Nov. 28, 2026 Date Submitted:
+
+## Introduction
+
+For this project, I will continue to explore the Canadian Breeding Birds Census dataset from Environment and Climate Change Canada.
+The raw data can be found [Here](https://open.canada.ca/data/en/dataset/0a2dfadd-57eb-4d64-a56d-ff53c431aaaa), as well as additional supporting information.
+
+This data represents a series of Breeding Bird Census surveys conducted across Canada, across multiple decades from as early as 1929 to 1993, with the bulk of the surveys being conducted in the 1960s, 1970s, and 1980s.
+The data is presented in two complementary datasets, one with survey data, describing the survey date, location, and habitat, as well as breeding bird densities and diversity, and one with bird population information, describing the individual population counts and densities of each species from each survey.
+Because of the temporal scalet, this dataset could be used to approach questions of bird population fluctuations over time.
+
+However, during the data cleaning process, a few problems emerged which will be explored in more depth in this notebook, notably the presence of some outliers in bird density counts, some errors in the reporting of each survey point, and the presence of spatial bias towards certain parts of Canada.
+In this notebook, these issues will be quantified and addressed.
+
+The following questions will guide the exploration of this dataset:
+
+-   Are there an temporal trends in overall bird population density and diversity in the survey sites?
+
+-   Does the presence of water impact or type of habitat impact bird population densities or diversity?
+
+-   (Spatial) What are the regional trends in bird population density and diversity in Canada?
+
+
+
+## Part A: One Variable at a Time
+
+To begin with these guiding questions, I will start with exploring which variables are available to us and what issues (if any) are present.
+In doing this, I will gain a better understanding of the dataset and begin to answer the guiding questions listed above.
+
+First, we should do some basic set-up by loading the required packages.
+
+```{r}
+# install any packages you don't have yet (packages you already have are skipped)
+pkgs <- c("here", "sf", "tidyverse", "ggplot2", "tmap", "patchwork")
+
+missing_pkgs <- setdiff(pkgs, rownames(installed.packages()))
+if (length(missing_pkgs) > 0) install.packages(missing_pkgs)
+
+library(tidyverse)
+library(sf)
+library(here)
+library(ggplot2)
+library(tmap)
+library(patchwork)
+```
+
+The cleaned datasets from the previous project were saved to a public Github repository as rds files.
+Therefore, they are easily accessed using the following code chunk. For this notebook, based on the guiding questions, only the census data is required, so this dataset can be loaded into our current session.
+
+```{r}
+urlBirdsCensus <- "https://github.com/jchettinga/GDAA1001-Project/raw/refs/heads/main/BirdsCensus.rds"
+
+download.file(urlBirdsCensus, here("data", "BirdsCensus.rds"), mode = "wb")
+
+BirdsCensus <- readRDS(here("data", "BirdsCensus.rds"))
+```
+
+I will start this section exploring the data in the `BirdsCensus` dataset, then I will do the same for the `BirdsJoined` dataset which contains the species level information.
+
+Firstly, we will ensure the dataset imported correctly.
+The `glimpse()` function works well.
+
+```{r}
+glimpse(BirdsCensus)
+```
+
+Here all the records are present, with 928 rows, aligning with the 928 surveys as mentioned in the supporting documentation.
+Additionally, the fields are all correctly formatting, this can be seen in the `RECNO` field being represented as characters rather than numerical, which I converted in the first project.
+
+Since everything looks good, I can begin with exploring the variables.
+
+I can first look to see if there are any missing values.
+
+```{r}
+BirdsCensus %>% 
+  st_drop_geometry() %>% 
+  summarise(across(everything(), ~ sum(is.na(.x)))) %>% 
+  pivot_longer(everything(), names_to = "Field Name", values_to = "Count")
+```
+
+There are no missing values in this dataset, which is helpful as I will not have worry about missing values when doing any future calculations.
+I can now start to explore each variable in the dataset so as to better understand what the data represents and what trends there may be that can be explored in the later parts of this notebook.
+
+### RECNO: Record Number
+
+Firstly, I should check that each record is unique (I did this in the first project, but I will check it again).
+
+```{r}
+Records <- BirdsCensus %>% 
+  distinct(RECNO) %>% 
+  nrow()
+
+Records == nrow(BirdsCensus)
+```
+
+This was checked by storing the number of distinct record numbers and comparing it to the rows in the data frame.
+Since the result is `True`, there is a distinct record for each row.
+Since this column only stores the unique idenfiers for each survey, no further exploratory anaylsis is required.
+
+### YEAR: Year of Survey
+
+Next, I will explore the temporal values of each row which is coded in the `YEAR` column.
+Firstly, I will explore some basic statistics to see how the data is distributed in this column.
+
+```{r}
+BirdsCensus %>% 
+  st_drop_geometry() %>% 
+  select(YEAR) %>% 
+  summary()
+```
+
+From this output, I discover that the supporting documentation was actually incorrect, which is concerning.
+In the documentation of this dataset, it stated that the surveys took place between 1927 and 1993, but we see that the earliest record is in 1929 instead.
+Regardless, I can deduce that the data will appear marginally skewed to the left, but only very slightly since the mean is slightly less than the median.
+I can confirm this by plotting this data.
+
+This can be done using a histogram where I plot the number of records for each `YEAR` value.
+
+```{r}
+ggplot(BirdsCensus, aes(YEAR))+
+  geom_histogram(binwidth = 1)+
+  labs(x="Year of Survey (1 Year Bins)", y = "Count",title="Number of Surveys per Year in the CBBC")+
+  scale_x_continuous(breaks = seq(1920, 2000, 10))+
+  theme_light()
+```
+
+This plot showcases exactly what the supporting documentation stated that the earliest surveys were in the late 1920s, but did not peak until 1970s, before sharply decreasing until the last survey was conducted in the 1990s.
+It also shows that the distribution may be bimodal, but skewed to the right, which the summary statistics hinted towards.
+
+The data however looks more skewed than the summary statistics suggest, and I suspect this is because of a few outliers in the early records.
+I will explore these by plotting the data instead as a boxplot.
+
+```{r}
+ggplot(BirdsCensus, aes(x = YEAR))+
+  geom_boxplot()+
+  labs(x="Year of Survey",title="Boxplot of Survey Year in the CBBC")+
+  scale_x_continuous(breaks = seq(1920, 2000, 10))+
+  theme_light()+
+  theme(axis.text.y = element_blank(),
+        axis.ticks.y = element_blank())
+```
+
+There are few outliers in the earlier half of the 1900s, which is important to know when I explore the temporal trends later in this notebook as information from before the 1950s is very limited.
+I can parse exactly which records these are.
+With these outliers selected, I can replot the histogram to get a better sense of the distribution.
+
+```{r}
+
+IQRYear <- IQR(BirdsCensus$YEAR)
+LowerFenceYEAR   <- quantile(BirdsCensus$YEAR, 0.25) - 1.5*IQRYear
+
+BirdsCensus %>% 
+  st_drop_geometry() %>% 
+  filter(YEAR < LowerFenceYEAR) %>% 
+  select(RECNO, YEAR, PROVINCE)
+
+BirdsCensus %>% 
+  st_drop_geometry() %>% 
+  filter(YEAR >= LowerFenceYEAR) %>% 
+  ggplot(aes(YEAR))+
+  geom_histogram(binwidth = 1)+
+  labs(x="Year of Survey (1 Year Bins)", y = "Count",title="Number of Surveys per Year in the CBBC (34 Outliers Removed)")+
+  scale_x_continuous(breaks = seq(1920, 2000, 10))+
+  theme_light()
+```
+
+Using the IQR X 1.5 equation to find the outliers, I can find which observations are outliers.
+34 outliers exist in this dataset, and when plotted in the same plot as before with the outliers removed, the data does look more normally distributed.
+However, a light bimodal distribution is present, with a significant reduction in surveys in 1976, but the rest of the data appears to follow the normal distibution so there may be external circumstances as to why this year is so low.
+Nevertheless, while the distribution is not perfectly normally distributed, it is no longer heavily skewed due to the removal of the 34 outliers.
+This is important and I may decide to run the correlation statistics in the following sections using the filtered values.
+At this point, I will leave the dataset as is, and I can continue to the next variable.
+
+For both histograms, a bin width of 1 year was chosen to best show the yearly distributions while also not introducing too much noise to the distribution.
+Additionally, choosing a bin width of less than 1 year is not possible with this dataset since the year column is in 1 year steps.
+A bin width of 2 or greater hides the bimodal distribution, which can prevent accurate assessment of the data.
+
+### PROVINCE: Province Code
+
+I will not explore the `PROVINCE` column.
+Here I will only explore the number of surveys per province.
+
+```{r}
+BirdsCensus %>% 
+  st_drop_geometry() %>% 
+  group_by(PROVINCE) %>% 
+  count() %>% 
+  rename(Count = n) %>% 
+  arrange(desc(Count))
+```
+
+A few conclusions can be made with this result.
+Firstly, all the provinces except PEI are represented in this dataset.
+Additionally, Ontario appears to have the most counts by a significant amount.
+Plotting this on a bar chart shows this stark difference.
+
+```{r}
+ggplot(BirdsCensus, aes(x = fct_infreq(PROVINCE))) +
+  geom_bar()+
+  labs(x = "Province", y = "Number of Surveys", title = "Number of Surveys by Province in the CBBC")+
+  theme_light()
+```
+
+Ontario represents almost half of the whole dataset, which may result in significant bias in any results.
+Therefore, I may need to take this into consideration when interpreting the results of any further anaylsis.
+
+### TOTSPP: Total present species
+
+The total observed species for each survey was recorded in this column.
+By generating the summary statistics, I can better understand how this data is distributed.
+
+```{r}
+BirdsCensus %>% 
+  st_drop_geometry() %>% 
+  select(TOTSPP) %>% 
+  summary()
+```
+
+From this, I can see that each record has at least one species recorded, and the most seen during one survey was 50 different species.
+I can also see that the IQR is not very large (13), meaning that most surveys are grouped around the median, and that the data is not very skewed since the mean is only one species above the median.
+I can plot this as a histogram using bin widths of 2 species to get a sense of the distribution.
+
+```{r}
+ggplot(BirdsCensus, aes(TOTSPP))+
+  geom_histogram(binwidth = 2)+
+  labs(x="Number of species (2 Species Bins)", y = "Number of Surveys",title="Number of Surveys by Species Counts in the CBBC")+
+  scale_x_continuous()+
+  theme_light()
+```
+
+Here the data does appear skewed to the left, with only a few surveys reporting more than 40 species.
+I can use the same IQR X 1.5 to determine if there are any outliers.
+
+```{r}
+IQRTOTSPP <- IQR(BirdsCensus$TOTSPP)
+UpperFenceTOTSPP   <- quantile(BirdsCensus$TOTSPP, 0.75) + 1.5*IQRTOTSPP
+LowerFenceTOTSPP   <- quantile(BirdsCensus$TOTSPP, 0.25) - 1.5*IQRTOTSPP
+
+BirdsCensus %>% 
+  st_drop_geometry() %>% 
+  filter(TOTSPP > UpperFenceTOTSPP) %>% 
+  select(RECNO, TOTSPP, PROVINCE, YEAR)
+
+BirdsCensus %>% 
+  st_drop_geometry() %>% 
+  filter(TOTSPP <= UpperFenceTOTSPP) %>% 
+  ggplot(aes(TOTSPP))+
+  geom_histogram(binwidth = 2)+
+  labs(x="Number of species (2 Species Bins)", y = "Number of Surveys",title="Number of Surveys by Species Counts in the CBBC (8 outliers removed)")+
+  scale_x_continuous()+
+  theme_light()
+```
+
+There were 8 outliers above the upper fence and none below the lower fence.
+These were all located in Ontario and Quebec, which may suggest a spatial trend of increased biodiversity in these regions, or may point back to the face these regions make up more than half of all the bird surveys in the dataset, I will invesitgate this later in the notebook.
+They were spread equally across the decades.
+Once these outliers were removed, the data appeared much more normally distributed, still slightly skewed, but a greater improvement over the previous histogram.
+
+### TOTDENS: Survey Bird Density
+
+The other quantifiable metric of bird population is the density variable.
+This represents the overall bird density across all species at the survey site by number of individuals per square km.
+I can again generate the summary statistics as with the TOTSPP.
+
+```{r}
+BirdsCensus %>% 
+  st_drop_geometry() %>% 
+  select(TOTDENS) %>% 
+  summary()
+```
+
+As mentioned in the previous notebook, there are some serious problems with this variable's distribution.
+Firstly, there seem to be some serious outliers which are significantly skewing the data.
+So much so that the mean is actually beyond the 3rd quartile.
+While this may seem bizarre, so many birds in one location, there are some very sizable seabird colonies in Canada with millions of individuals in only a few square kilometers.
+
+I will begin by plotting this as a histogram with 30 bins to get a general idea of the distribution.
+
+```{r}
+ggplot(BirdsCensus, aes(TOTDENS))+
+  geom_histogram(bins = 30)+
+  labs(x="Bird Density at Survey Site", y = "Number of Surveys",title="Number of Surveys by Bird Density in the CBBC")+
+  scale_x_continuous()+
+  theme_light()
+```
+
+So this histogram does look strange, but it tells me that there are at least three outliers which are so far removed from the dataset that the remainder of the surveys are grouped in only the first bin.
+I can do the same steps as before to assess the outliers and replot the distribution.
+
+```{r}
+IQRTOTDENS <- IQR(BirdsCensus$TOTDENS)
+UpperFenceTOTDENS   <- quantile(BirdsCensus$TOTDENS, 0.75) + 1.5*IQRTOTDENS
+LowerFenceTOTDENS   <- quantile(BirdsCensus$TOTDENS, 0.25) - 1.5*IQRTOTDENS
+
+BirdsCensus %>% 
+  st_drop_geometry() %>% 
+  filter(TOTDENS > UpperFenceTOTDENS) %>% 
+  select(RECNO, TOTDENS, PROVINCE, YEAR) %>% 
+  arrange(desc(TOTDENS))
+
+BirdsCensus %>% 
+  st_drop_geometry() %>% 
+  filter(TOTDENS <= UpperFenceTOTDENS) %>% 
+  ggplot(aes(TOTDENS))+
+  geom_histogram(bins = 30)+
+  labs(x="Bird Density at Survey Site", y = "Number of Surveys",title="Number of Surveys by Bird Density in the CBBC (24 outliers removed)")+
+  scale_x_continuous()+
+  theme_light()
+```
+
+There are 24 density outliers and they are all above the upper fence.
+Again, most of these are in Ontario, which I eluded to before may be caused by increased bird populations in the region, or a reporting bias since Ontario makes up the bulk of reported surveys in the dataset.
+This is also the case with the temporal distribution of these outliers, almost all within the period between 1960 and 1990, which as mentioned above, represents the majority of the surveys reported im this dataset.
+Upon plotting the dataset with these 24 outliers removed, The distribution becomes much more normally distributed, and actually approximates the TOTSPP density histogram very closely.
+Below is both the graphs side by side with outliers removed.
+
+```{r}
+TOTDENSHist <- BirdsCensus %>% 
+  st_drop_geometry() %>% 
+  filter(TOTDENS <= UpperFenceTOTDENS) %>% 
+  ggplot(aes(TOTDENS))+
+  geom_histogram(bins = 30)+
+  labs(x="Bird Density at Survey Site", y = "Number of Surveys",title="Number of Surveys by Bird Density \nin the CBBC (24 outliers removed)")+
+  scale_x_continuous()+
+  theme_light()
+
+TOTSPPHist <- BirdsCensus %>% 
+  st_drop_geometry() %>% 
+  filter(TOTSPP <= UpperFenceTOTSPP) %>% 
+  ggplot(aes(TOTSPP))+
+  geom_histogram(binwidth = 2)+
+  labs(x="Number of species (2 Species Bins)", y = "Number of Surveys",title="Number of Surveys by Species Counts\nin the CBBC (8 outliers removed)")+
+  scale_x_continuous()+
+  theme_light()
+
+TOTSPPHist + TOTDENSHist
+```
+
+This is an interesting conclusion, I will look into the correlation between these two variables in Part B.
+
+### WATER: The presence or absence of water
+
+The presence or absence of water was included in this dataset as I feel it may have an impact on bird populations and diversity.
+Wetlands are hubs for biodiversity, and so this variable can determine if water is a main factor in bird population dynamics.
+I will save any statistical comparisons between sites with and without water to Part B, but I will look to see how many surveys were conducted with water present or absent.
+
+```{r}
+BirdsCensus %>% 
+  st_drop_geometry() %>% 
+  group_by(WATER) %>% 
+  count() %>% 
+  rename(Count = n) %>% 
+  mutate(
+    WATER = case_when(
+      WATER == TRUE ~ "Present",
+      WATER == FALSE ~ "Absent"
+    ),
+    Proportion = Count/nrow(BirdsCensus)
+  )
+```
+
+The majority of survey sites were not near water, with 578 not near water, and 350 near water.
+While it is not a 50/50 split, with near water only have 37.7% of the surveys, both groups have a substantial number of surveys, meaning that comparing the two will not result in too much bias to the group with the larger number.
+
+### HABTYPE
+
+In the first Notebook, I created this classification using the existing habitat codes which allowed for each record to be placed in one of the many habitat subclasses.
+Each habitat was broken down into one of 5 primary habitats, with further habitat subclassifications available.
+Using these 5 primary habitats, including one "Mixed" habitat which was created to catch the `NA` values which could not be classified, the HABTYPE was created.
+I can split the dataset similarly to in the previous section to explore the distribution of data in each code.
+
+```{r}
+BirdsCensus %>% 
+  st_drop_geometry() %>% 
+  group_by(HABTYPE) %>% 
+  count() %>% 
+  rename(Count = n) %>% 
+  arrange(desc(Count)) %>% 
+  mutate(
+    proportion = Count/nrow(BirdsCensus)
+  )
+```
+
+From this, we can see that the three more common habitat types, Conifer and Mixed Forests, Broad-leafed forest, and Open Land make up more that 80% of the dataset.
+This may cause issues with subsequent anaylsis as these three will make up the bulk of the dataset, and the other classifications may be underrepsented.
+One solution would be to group the remaining three classes as a Wetlands, Urban, and Mixed dataset to better distribute the data, but this will reduce the usefulness of each of these classes as any variation between them will be lost.
+For not, this information is good to know, and I will make sure to consider this before looking at any analyses refering to this variable.
+
+This concludes the exploration of each variable. This section has shown how there are quite a few outliers which need to be taken into consideration when doing further analyses, especially within the `TOTDENS` field. Additionally, among the categorical fields, there are some challenges with the distribution between classes, specifically with a high number of surveys being conducted in only one province, Ontario, and half habitat type classes representing over 80% of the habitat types. Despite this, I feel this dataset can answer the guiding questions outlined in the introduction, but these issues need to be considered when interpreting any results.
+
+## Part B: Relationships Between Variables
+
+
+## Part C: Spatial EDA

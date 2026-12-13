@@ -1,15 +1,11 @@
 ---
 title: "GDAA1001Project2_Hettinga"
-output: html_document
-editor_options: 
-  markdown: 
+output:
+  pdf_document: default
+  html_document: default
+editor_options:
+  markdown:
     wrap: sentence
-    
-engine: knitr
-knitr:
-  opts_chunk: 
-    R.options:
-      width: 120
 ---
 
 # GDAA 1001 Project 2 - EDA
@@ -22,21 +18,20 @@ For this project, I will continue to explore the Canadian Breeding Birds Census 
 The raw data can be found [Here](https://open.canada.ca/data/en/dataset/0a2dfadd-57eb-4d64-a56d-ff53c431aaaa), as well as additional supporting information.
 
 This data represents a series of Breeding Bird Census surveys conducted across Canada, across multiple decades from as early as 1929 to 1993, with the bulk of the surveys being conducted in the 1960s, 1970s, and 1980s.
-The data is presented in two complementary datasets, one with survey data, describing the survey date, location, and habitat, as well as breeding bird densities and diversity, and one with bird population information, describing the individual population counts and densities of each species from each survey.
-Because of the temporal scalet, this dataset could be used to approach questions of bird population fluctuations over time.
+The data is presented in two complementary datasets, one with survey data, describing the survey date, location, and habitat, as well as bird densities and species diversity, and one with bird population information, describing the individual population counts and densities of each species from each survey.
+The surveys were conducted during breeding season at each plot.
+Because of the temporal scale, this dataset could be used to approach questions of bird population fluctuations over time.
 
 However, during the data cleaning process, a few problems emerged which will be explored in more depth in this notebook, notably the presence of some outliers in bird density counts, some errors in the reporting of each survey point, and the presence of spatial bias towards certain parts of Canada.
 In this notebook, these issues will be quantified and addressed.
 
 The following questions will guide the exploration of this dataset:
 
--   Are there an temporal trends in overall bird population density and diversity in the survey sites?
+- Are there an temporal trends in overall bird population density and diversity in the survey sites?
 
--   Does the presence of water impact or type of habitat impact bird population densities or diversity?
+- Does the presence of water or type of habitat impact bird population densities or diversity?
 
--   (Spatial) What are the regional trends in bird population density and diversity in Canada?
-
-
+- (Spatial) What are the regional trends in bird population density and diversity in Canada?
 
 ## Part A: One Variable at a Time
 
@@ -44,6 +39,8 @@ To begin with these guiding questions, I will start with exploring which variabl
 In doing this, I will gain a better understanding of the dataset and begin to answer the guiding questions listed above.
 
 First, we should do some basic set-up by loading the required packages.
+The `patchwork` library allows for improved organization of ggplots and is used multiple times to organize multiple plots into on graphic.
+All the other packages are used in the manipulation of the data and in creating plots and maps of the data.
 
 ```{r}
 # install any packages you don't have yet (packages you already have are skipped)
@@ -58,34 +55,43 @@ library(here)
 library(ggplot2)
 library(tmap)
 library(patchwork)
+
+tmap_mode("plot")
+tmap_options(component.autoscale = FALSE, show.warnings = FALSE)
+
+theme_set(theme_light(base_size=14)) 
 ```
 
+I also set some tmap options in this chunk.
+All maps in this notebook are static to improve the ability to export the graphics, additionally, warnings are suppressed by default and autoscaling as well.
+
+I used theme_set to set all the plots to the same theme and set the font size to 14 for better legibility.
+
 The cleaned datasets from the previous project were saved to a public Github repository as rds files.
-Therefore, they are easily accessed using the following code chunk. For this notebook, based on the guiding questions, only the census data is required, so this dataset can be loaded into our current session.
+Therefore, they are easily accessed using the following code chunk.
+For this notebook, based on the guiding questions, only the census data is required, so this dataset can be loaded into our current session.
 
 ```{r}
 urlBirdsCensus <- "https://github.com/jchettinga/GDAA1001-Project/raw/refs/heads/main/BirdsCensus.rds"
-
 download.file(urlBirdsCensus, here("data", "BirdsCensus.rds"), mode = "wb")
-
 BirdsCensus <- readRDS(here("data", "BirdsCensus.rds"))
 ```
 
 I will start this section exploring the data in the `BirdsCensus` dataset, then I will do the same for the `BirdsJoined` dataset which contains the species level information.
 
 Firstly, we will ensure the dataset imported correctly.
-The `glimpse()` function works well.
+The `glimpse()` function works well for this.
 
 ```{r}
 glimpse(BirdsCensus)
 ```
 
-Here all the records are present, with 928 rows, aligning with the 928 surveys as mentioned in the supporting documentation.
-Additionally, the fields are all correctly formatting, this can be seen in the `RECNO` field being represented as characters rather than numerical, which I converted in the first project.
+Here all the records are present, with 928 rows aligning with the 928 surveys as mentioned in the supporting documentation.
+Additionally, the fields are all correctly formated, this can be checked as I manually set the `RECNO` field as characters rather than numerical in the first project, and it appears to have transferred over properly.
 
 Since everything looks good, I can begin with exploring the variables.
 
-I can first look to see if there are any missing values.
+I should first look to see if there are any missing values.
 
 ```{r}
 BirdsCensus %>% 
@@ -125,35 +131,36 @@ BirdsCensus %>%
   summary()
 ```
 
-From this output, I discover that the supporting documentation was actually incorrect, which is concerning.
-In the documentation of this dataset, it stated that the surveys took place between 1927 and 1993, but we see that the earliest record is in 1929 instead.
-Regardless, I can deduce that the data will appear marginally skewed to the left, but only very slightly since the mean is slightly less than the median.
+In the documentation of this dataset, it stated that the surveys took place between 1927 and 1993, but here the earliest record is in 1929 instead.
+Additionally, I can see that there are not strangely inputted values since everything falls between understandable years (i.e. no years were abbreviated to '93 for example).
+I can deduce that the data will appear marginally skewed to the left, but only very slightly since the mean is slightly less than the median.
 I can confirm this by plotting this data.
 
-This can be done using a histogram where I plot the number of records for each `YEAR` value.
+This will be done using a histogram where I plot the number of records for each `YEAR` value.
 
 ```{r}
-ggplot(BirdsCensus, aes(YEAR))+
-  geom_histogram(binwidth = 1)+
+pYearHist <- ggplot(BirdsCensus, aes(YEAR))+
+  geom_histogram(binwidth = 1, fill = "darkslategray")+
   labs(x="Year of Survey (1 Year Bins)", y = "Count",title="Number of Surveys per Year in the CBBC")+
-  scale_x_continuous(breaks = seq(1920, 2000, 10))+
-  theme_light()
+  scale_x_continuous(breaks = seq(1920, 2000, 10))
+
+pYearHist
 ```
 
-This plot showcases exactly what the supporting documentation stated that the earliest surveys were in the late 1920s, but did not peak until 1970s, before sharply decreasing until the last survey was conducted in the 1990s.
+This plot showcases exactly what the supporting documentation stated that the earliest surveys were in the late 1920s, but did not peak until 1970s, before sharply decreasing until the last surveys were conducted in the 1990s.
 It also shows that the distribution may be bimodal, but skewed to the right, which the summary statistics hinted towards.
-
 The data however looks more skewed than the summary statistics suggest, and I suspect this is because of a few outliers in the early records.
-I will explore these by plotting the data instead as a boxplot.
+I will explore these by plotting the data instead as a boxplot which should show values that are beyond the outer fences.
 
 ```{r}
-ggplot(BirdsCensus, aes(x = YEAR))+
-  geom_boxplot()+
+pYearBoxplot <- ggplot(BirdsCensus, aes(x = YEAR))+
+  geom_boxplot(fill = "darkslategray4")+
   labs(x="Year of Survey",title="Boxplot of Survey Year in the CBBC")+
   scale_x_continuous(breaks = seq(1920, 2000, 10))+
-  theme_light()+
   theme(axis.text.y = element_blank(),
         axis.ticks.y = element_blank())
+
+pYearBoxplot
 ```
 
 There are few outliers in the earlier half of the 1900s, which is important to know when I explore the temporal trends later in this notebook as information from before the 1950s is very limited.
@@ -170,19 +177,20 @@ BirdsCensus %>%
   filter(YEAR < LowerFenceYEAR) %>% 
   select(RECNO, YEAR, PROVINCE)
 
-BirdsCensus %>% 
+pYearHistFilter <- BirdsCensus %>% 
   st_drop_geometry() %>% 
   filter(YEAR >= LowerFenceYEAR) %>% 
   ggplot(aes(YEAR))+
-  geom_histogram(binwidth = 1)+
-  labs(x="Year of Survey (1 Year Bins)", y = "Count",title="Number of Surveys per Year in the CBBC (34 Outliers Removed)")+
-  scale_x_continuous(breaks = seq(1920, 2000, 10))+
-  theme_light()
+  geom_histogram(binwidth = 1, fill = "darkslategray")+
+  labs(x="Year of Survey (1 Year Bins)", y = "Count",title="Number of Surveys per Year in the CBBC", subtitle= "(34 Outliers Removed)")+
+  scale_x_continuous(breaks = seq(1920, 2000, 10))
+
+pYearHistFilter
 ```
 
-Using the IQR X 1.5 equation to find the outliers, I can find which observations are outliers.
+Using the IQR X 1.5 equation to find the outliers, I identified which observations are outliers.
 34 outliers exist in this dataset, and when plotted in the same plot as before with the outliers removed, the data does look more normally distributed.
-However, a light bimodal distribution is present, with a significant reduction in surveys in 1976, but the rest of the data appears to follow the normal distibution so there may be external circumstances as to why this year is so low.
+However, a slight bimodal distribution is present, with a significant reduction in surveys in 1976, but the rest of the data appears to follow the normal distibution so there may be external circumstances as to why this year is so low.
 Nevertheless, while the distribution is not perfectly normally distributed, it is no longer heavily skewed due to the removal of the 34 outliers.
 This is important and I may decide to run the correlation statistics in the following sections using the filtered values.
 At this point, I will leave the dataset as is, and I can continue to the next variable.
@@ -193,7 +201,7 @@ A bin width of 2 or greater hides the bimodal distribution, which can prevent ac
 
 ### PROVINCE: Province Code
 
-I will not explore the `PROVINCE` column.
+I will now explore the `PROVINCE` column.
 Here I will only explore the number of surveys per province.
 
 ```{r}
@@ -206,23 +214,23 @@ BirdsCensus %>%
 ```
 
 A few conclusions can be made with this result.
-Firstly, all the provinces except PEI are represented in this dataset.
+Firstly, all the provinces except PEI are represented in this dataset (12 provinces and territories in total).
 Additionally, Ontario appears to have the most counts by a significant amount.
 Plotting this on a bar chart shows this stark difference.
 
 ```{r}
-ggplot(BirdsCensus, aes(x = fct_infreq(PROVINCE))) +
-  geom_bar()+
-  labs(x = "Province", y = "Number of Surveys", title = "Number of Surveys by Province in the CBBC")+
-  theme_light()
+pProvCount <- ggplot(BirdsCensus, aes(x = fct_infreq(PROVINCE))) +
+  geom_bar(fill = "darkslategray")+
+  labs(x = "Province", y = "Number of Surveys", title = "Number of Surveys by Province in the CBBC")
+pProvCount
 ```
 
 Ontario represents almost half of the whole dataset, which may result in significant bias in any results.
-Therefore, I may need to take this into consideration when interpreting the results of any further anaylsis.
+Therefore, I will need to take this into consideration when interpreting the results of any further anaylsis, especially whenever I plot the data by province since the Ontario data will have a significant reporting bias.
 
 ### TOTSPP: Total present species
 
-The total observed species for each survey was recorded in this column.
+The total observed species for each survey was recorded in this `TOTSPP` column.
 By generating the summary statistics, I can better understand how this data is distributed.
 
 ```{r}
@@ -237,15 +245,16 @@ I can also see that the IQR is not very large (13), meaning that most surveys ar
 I can plot this as a histogram using bin widths of 2 species to get a sense of the distribution.
 
 ```{r}
-ggplot(BirdsCensus, aes(TOTSPP))+
-  geom_histogram(binwidth = 2)+
+pSPPHist <- ggplot(BirdsCensus, aes(TOTSPP))+
+  geom_histogram(binwidth = 2, fill = "darkslategray")+
   labs(x="Number of species (2 Species Bins)", y = "Number of Surveys",title="Number of Surveys by Species Counts in the CBBC")+
-  scale_x_continuous()+
-  theme_light()
+  scale_x_continuous()
+
+pSPPHist
 ```
 
-Here the data does appear skewed to the left, with only a few surveys reporting more than 40 species.
-I can use the same IQR X 1.5 to determine if there are any outliers.
+Here the data does appear skewed to the right, with only a few surveys reporting more than 40 species.
+I can use the same IQR x 1.5 to determine if there are any outliers.
 
 ```{r}
 IQRTOTSPP <- IQR(BirdsCensus$TOTSPP)
@@ -257,26 +266,27 @@ BirdsCensus %>%
   filter(TOTSPP > UpperFenceTOTSPP) %>% 
   select(RECNO, TOTSPP, PROVINCE, YEAR)
 
-BirdsCensus %>% 
+pSPPHistFilter <- BirdsCensus %>% 
   st_drop_geometry() %>% 
   filter(TOTSPP <= UpperFenceTOTSPP) %>% 
   ggplot(aes(TOTSPP))+
-  geom_histogram(binwidth = 2)+
-  labs(x="Number of species (2 Species Bins)", y = "Number of Surveys",title="Number of Surveys by Species Counts in the CBBC (8 outliers removed)")+
-  scale_x_continuous()+
-  theme_light()
+  geom_histogram(binwidth = 2, fill = "darkslategray")+
+  labs(x="Number of species (2 Species Bins)", y = "Number of Surveys",title="Number of Surveys by Species Counts in the CBBC", subtitle = "(8 outliers removed)")+
+  scale_x_continuous()
+
+pSPPHistFilter
 ```
 
 There were 8 outliers above the upper fence and none below the lower fence.
-These were all located in Ontario and Quebec, which may suggest a spatial trend of increased biodiversity in these regions, or may point back to the face these regions make up more than half of all the bird surveys in the dataset, I will invesitgate this later in the notebook.
+These were all located in Ontario and Quebec, which may suggest a spatial trend of increased biodiversity in these regions, or may point back to the fact these regions make up more than half of all the bird surveys in the dataset, I will invesitgate this later in the notebook.
 They were spread equally across the decades.
-Once these outliers were removed, the data appeared much more normally distributed, still slightly skewed, but a greater improvement over the previous histogram.
+Once these outliers were removed, the data appeared much more normally distributed, still slightly skewed, but an improvement over the previous histogram.
 
 ### TOTDENS: Survey Bird Density
 
-The other quantifiable metric of bird population is the density variable.
+The other quantifiable metric of bird population is the density variable, `TOTDENS`.
 This represents the overall bird density across all species at the survey site by number of individuals per square km.
-I can again generate the summary statistics as with the TOTSPP.
+I can once again generate the summary statistics as with the `TOTSPP`.
 
 ```{r}
 BirdsCensus %>% 
@@ -288,19 +298,20 @@ BirdsCensus %>%
 As mentioned in the previous notebook, there are some serious problems with this variable's distribution.
 Firstly, there seem to be some serious outliers which are significantly skewing the data.
 So much so that the mean is actually beyond the 3rd quartile.
-While this may seem bizarre, so many birds in one location, there are some very sizable seabird colonies in Canada with millions of individuals in only a few square kilometers.
+While this may seem bizarre that so many birds are in one location, I can think of some very sizable seabird colonies in Canada with millions of individuals in only a few square kilometers, and so I believe that these high values are not errors, but only anomalies where bird density is really high.
 
 I will begin by plotting this as a histogram with 30 bins to get a general idea of the distribution.
 
 ```{r}
-ggplot(BirdsCensus, aes(TOTDENS))+
-  geom_histogram(bins = 30)+
-  labs(x="Bird Density at Survey Site", y = "Number of Surveys",title="Number of Surveys by Bird Density in the CBBC")+
-  scale_x_continuous()+
-  theme_light()
+pDENSHist <- ggplot(BirdsCensus, aes(TOTDENS))+
+  geom_histogram(bins = 30, fill = "darkslategray")+
+  labs(x=expression(paste("Total Bird Density (n/km"^"2"*")")), y = "Number of Surveys",title="Number of Surveys by Bird Density in the CBBC")+
+  scale_x_continuous()
+
+pDENSHist
 ```
 
-So this histogram does look strange, but it tells me that there are at least three outliers which are so far removed from the dataset that the remainder of the surveys are grouped in only the first bin.
+So this histogram does look strange; there are at least three outliers which are so far removed from the dataset that the remainder of the data are grouped in only the first bin.
 I can do the same steps as before to assess the outliers and replot the distribution.
 
 ```{r}
@@ -314,20 +325,21 @@ BirdsCensus %>%
   select(RECNO, TOTDENS, PROVINCE, YEAR) %>% 
   arrange(desc(TOTDENS))
 
-BirdsCensus %>% 
+pDENSHistFilter <- BirdsCensus %>% 
   st_drop_geometry() %>% 
   filter(TOTDENS <= UpperFenceTOTDENS) %>% 
   ggplot(aes(TOTDENS))+
-  geom_histogram(bins = 30)+
-  labs(x="Bird Density at Survey Site", y = "Number of Surveys",title="Number of Surveys by Bird Density in the CBBC (24 outliers removed)")+
-  scale_x_continuous()+
-  theme_light()
+  geom_histogram(bins = 30, fill = "darkslategray")+
+  labs(x=expression(paste("Total Bird Density (n/km"^"2"*")")), y = "Number of Surveys",title="Number of Surveys by Bird Density in the CBBC", subtitle = "(24 outliers removed)")+
+  scale_x_continuous()
+
+pDENSHistFilter
 ```
 
 There are 24 density outliers and they are all above the upper fence.
 Again, most of these are in Ontario, which I eluded to before may be caused by increased bird populations in the region, or a reporting bias since Ontario makes up the bulk of reported surveys in the dataset.
-This is also the case with the temporal distribution of these outliers, almost all within the period between 1960 and 1990, which as mentioned above, represents the majority of the surveys reported im this dataset.
-Upon plotting the dataset with these 24 outliers removed, The distribution becomes much more normally distributed, and actually approximates the TOTSPP density histogram very closely.
+This is also the case with the temporal distribution of these outliers, almost all within the period between 1960 and 1990, which as mentioned above, represents the majority of the surveys reported in this dataset.
+Upon plotting the dataset with these 24 outliers removed, the distribution becomes much more normally distributed, and actually approximates the `TOTSPP` density histogram very closely.
 Below is both the graphs side by side with outliers removed.
 
 ```{r}
@@ -335,30 +347,34 @@ TOTDENSHist <- BirdsCensus %>%
   st_drop_geometry() %>% 
   filter(TOTDENS <= UpperFenceTOTDENS) %>% 
   ggplot(aes(TOTDENS))+
-  geom_histogram(bins = 30)+
-  labs(x="Bird Density at Survey Site", y = "Number of Surveys",title="Number of Surveys by Bird Density \nin the CBBC (24 outliers removed)")+
-  scale_x_continuous()+
-  theme_light()
+  geom_histogram(bins = 30, fill = "darkslategray")+
+  labs(x=expression(paste("Total Bird Density (n/km"^"2"*") (30 bins)")), y = "Number of Surveys",title=str_wrap("Number of Surveys by Bird Density in the CBBC", 30), subtitle = "(24 outliers removed)")+
+  scale_x_continuous()
 
 TOTSPPHist <- BirdsCensus %>% 
   st_drop_geometry() %>% 
   filter(TOTSPP <= UpperFenceTOTSPP) %>% 
   ggplot(aes(TOTSPP))+
-  geom_histogram(binwidth = 2)+
-  labs(x="Number of species (2 Species Bins)", y = "Number of Surveys",title="Number of Surveys by Species Counts\nin the CBBC (8 outliers removed)")+
-  scale_x_continuous()+
-  theme_light()
+  geom_histogram(binwidth = 2, fill = "darkslategray")+
+  labs(x="Number of species (2 Species Bins)", y = "Number of Surveys",title=str_wrap("Number of Surveys by Species Counts in the CBBC", 30), subtitle = "(8 outliers removed)")+
+  scale_x_continuous()
 
-TOTSPPHist + TOTDENSHist
+#from the patchwork library
+pSPPDENSHistFilter <- TOTSPPHist + TOTDENSHist
+
+pSPPDENSHistFilter
 ```
 
-This is an interesting conclusion, I will look into the correlation between these two variables in Part B.
+This is an interesting conclusion, since the two distributions are very similarly skewed right.
+I will want to look into the correlation between these two variables in Part B.
+
+I used the patchwork library to combine both histogram plots in one graphic and used `str_wrap()` on the title to ensure it wrapped and did not run over into the neighbouring plot.
 
 ### WATER: The presence or absence of water
 
-The presence or absence of water was included in this dataset as I feel it may have an impact on bird populations and diversity.
-Wetlands are hubs for biodiversity, and so this variable can determine if water is a main factor in bird population dynamics.
-I will save any statistical comparisons between sites with and without water to Part B, but I will look to see how many surveys were conducted with water present or absent.
+The presence or absence of water was included in this dataset as I feel it may have an impact on bird populations and diversity and may allude to some trends in the data.
+Wetlands are hubs for biodiversity and so this variable may help in determining if the precence of water is a main factor in bird population dynamics.
+I will save any statistical comparisons between sites with and without water for Part B, but I will look to see how many surveys were conducted with water present or absent.
 
 ```{r}
 BirdsCensus %>% 
@@ -372,21 +388,22 @@ BirdsCensus %>%
       WATER == FALSE ~ "Absent"
     ),
     Proportion = Count/nrow(BirdsCensus)
-  )
+  ) %>% 
+  arrange(desc(WATER))
 ```
 
 The majority of survey sites were not near water, with 578 not near water, and 350 near water.
-While it is not a 50/50 split, with near water only have 37.7% of the surveys, both groups have a substantial number of surveys, meaning that comparing the two will not result in too much bias to the group with the larger number.
+While it is not a 50/50 split, with near water sites only have 37.7% of the surveys, both groups have a substantial number of surveys, meaning that comparing the two will not result in too many sources of inaccuracies.
 
-### HABTYPE
+### HABTYPE: Habitat Type
 
-In the first Notebook, I created this classification using the existing habitat codes which allowed for each record to be placed in one of the many habitat subclasses.
+In the first Notebook, I created this field using the existing habitat codes which allowed for each record to be placed in one of the many habitat subclasses.
 Each habitat was broken down into one of 5 primary habitats, with further habitat subclassifications available.
-Using these 5 primary habitats, including one "Mixed" habitat which was created to catch the `NA` values which could not be classified, the HABTYPE was created.
-I can split the dataset similarly to in the previous section to explore the distribution of data in each code.
+Using these 5 primary habitats, including one "Mixed" habitat which was created to catch the `NA` values which could not be classified, the `HABTYPE` factor was created.
+I can group the dataset into the 6 classes to explore the distribution of data in each code.
 
 ```{r}
-BirdsCensus %>% 
+HABTYPECount <- BirdsCensus %>% 
   st_drop_geometry() %>% 
   group_by(HABTYPE) %>% 
   count() %>% 
@@ -395,16 +412,792 @@ BirdsCensus %>%
   mutate(
     proportion = Count/nrow(BirdsCensus)
   )
+
+HABTYPECount
 ```
 
 From this, we can see that the three more common habitat types, Conifer and Mixed Forests, Broad-leafed forest, and Open Land make up more that 80% of the dataset.
-This may cause issues with subsequent anaylsis as these three will make up the bulk of the dataset, and the other classifications may be underrepsented.
-One solution would be to group the remaining three classes as a Wetlands, Urban, and Mixed dataset to better distribute the data, but this will reduce the usefulness of each of these classes as any variation between them will be lost.
-For not, this information is good to know, and I will make sure to consider this before looking at any analyses refering to this variable.
+This may cause issues with subsequent analyses as these three will make up the bulk of the dataset, and the other classifications may be underrepresented.
+By plotting this as a histogram, it becomes clear the separation between the most frequent and less frequent classes.
 
-This concludes the exploration of each variable. This section has shown how there are quite a few outliers which need to be taken into consideration when doing further analyses, especially within the `TOTDENS` field. Additionally, among the categorical fields, there are some challenges with the distribution between classes, specifically with a high number of surveys being conducted in only one province, Ontario, and half habitat type classes representing over 80% of the habitat types. Despite this, I feel this dataset can answer the guiding questions outlined in the introduction, but these issues need to be considered when interpreting any results.
+```{r}
+pHabCount <- ggplot(BirdsCensus, aes(x = fct_infreq(HABTYPE), fill = fct_infreq(HABTYPE))) +
+  geom_bar(colour = "darkslategray")+
+    scale_fill_manual(values = c("darkolivegreen1","darkseagreen4","cornsilk", "darkgoldenrod1", "cornsilk4", "cadetblue"))+
+  labs(x = "Habitat Type at each survey site.", y = "Number of surveys", title = "Number of surveys by Habitat Type in the CBBC")+
+  theme_bw()+
+  scale_x_discrete(labels = label_wrap_gen(20))+
+  theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "none")
+
+
+pHabCount
+```
+
+Because some of the x-axis labels are not very concise, I had to include some functions that angled the text and text wrapping.
+`labe_wrap_gen()` defines the number of characters before the text attempts to wrap at a natural break (spaces, dashes, etc).
+`element_text` helped with angling and positioning he text on the x-axis.
+
+The result from this bar chart clearly shows the drop between the three most common habitat types and the three less common ones.
+One solution to this issue would be to group the remaining three classes as a Wetlands, Urban, and Mixed dataset to better distribute the data, but this will reduce the usefulness of each of these classes as any variation between them will be lost.
+Also, combining wetland and urban classes, since these are so different, would be counter-intuative.
+Therefore, I will leave the data as is.
+For now, this problem is good to know, and I will make sure to consider this before looking at any analyses referring to this variable.
+
+This concludes the exploration of each variable.
+This section has shown how there are quite a few outliers which need to be taken into consideration when doing further analyses, especially within the `TOTDENS` field.
+Additionally, among the categorical fields, there are some challenges with the distribution between classes, specifically with a high number of surveys being conducted in only one province, Ontario, and half habitat type classes representing over 80% of the habitat types.
+Despite this, I feel this dataset can begin to answer the guiding questions outlined in the introduction, but these issues need to be considered when interpreting any results.
 
 ## Part B: Relationships Between Variables
 
+In this section, I will explore the relationship between the variables of the dataset as they relate to the guiding questions.
+This will involve the use of scatter plots, box plots, and correlation statistics.
+
+### TOTSPP vs TOTDENS
+
+Before diving into the guiding questions relating to the changes of the numeric TOTSPP and TOTDENS values, I first want to explore how these two are related.
+As I discovered in the first section of this notebook, the two variables are similar in terms of their distributions.
+Therefore, we can hypothesize that the two are related and may exhibit correlations.
+Therefore, we can explore the two using a simple scatter plot.
+Since both fields have some major outliers, I will first plot them as raw data but foresee that I will have to remove these outliers and re-plot the scatter plot (especially with the TOTDENS field).
+
+```{r}
+pSPPDENSScatter <- ggplot(BirdsCensus, aes(x = TOTSPP, y = TOTDENS))+
+  geom_point(alpha = 0.2, size = 1.5, colour = "darkslategray")+
+  geom_smooth(method = "loess", formula = y ~ x, se = FALSE, colour = "firebrick") +
+  scale_y_log10() +
+  labs(x = "Total Number of Observed Species", y = expression(paste("Total Bird Density (n/km"^"2"*") (log 10 scale)")), title = str_wrap("Scatterplot of Total Observed Species and Total Bird Density in the CBBC", 60))+
+  theme_bw()
+
+pSPPDENSScatter
+```
+
+Because of the extreme outliers in the total density field, I decided to plot the density (on the y-axis) using the log 10 scale.
+This resulted in an improved result, but their presence is still noticeable with the three most extreme outliers well above the remainder of the surveys.
+That being said, there is a noticeable trend which is picked up by the smooth line using the LOESS model method.
+
+Therefore, I will remove the outliers from both fields and re-plot the chart to see if this is improved upon.
+
+```{r}
+BirdsCensus %>% 
+  st_drop_geometry() %>% 
+  filter(TOTSPP > UpperFenceTOTSPP | TOTDENS > UpperFenceTOTDENS) %>% 
+  select(RECNO, TOTSPP,TOTDENS, PROVINCE, YEAR) %>% 
+  arrange(desc(TOTDENS))
+
+pSPPDENSScatterFilter <- BirdsCensus %>% 
+  filter(TOTDENS <= UpperFenceTOTDENS & TOTSPP <= UpperFenceTOTSPP) %>% 
+  ggplot(aes(x = TOTSPP, y = TOTDENS))+
+  geom_point(alpha = 0.2, size = 1.5, colour = "darkslategray")+
+  geom_smooth(method = "loess", formula = y ~ x, se = FALSE, colour = "firebrick") +
+  labs(x = "Total Number of Observed Species (8 Outliers Removed)", y = expression(paste("Total Bird Density (n/km"^"2"*") (24 outliers Removed)")), title =str_wrap("Scatterplot of Total Observed Species and Total Bird Density in the CBBC", 60), subtitle = "34 outliers removed")+
+  theme_bw()
+
+pSPPDENSScatterFilter
+```
+
+This new chart better visualizes the variables, but the relationship seen earlier seems to be more diluted.
+The scatter plot appears much more dispersed and the relationship is less noticeable.
+I can confirm this by running a correlation statistic.
+I will run both Pearson R and Spearman's statistics methods and interpret the results.
+
+```{r}
+Method <- c("Pearson's R", "Spearman's")
+Statistic <- c(cor(x = BirdsCensus$TOTSPP, y = BirdsCensus$TOTDENS),
+cor(x = BirdsCensus$TOTSPP, y = BirdsCensus$TOTDENS, method = "spearman"))
+
+data.frame(Method, Statistic)
+```
+
+This result shows the difference in the two correlation methods.
+The Pearson's r value suggests a very weak negative relationship with the Spearman method showing there is strong positive relationship.
+Because this was run on the non-filtered values, this aligns with the techniques associated with each method.
+Since Spearman's correlation is more robust, the presence of those high density values does not impact the result as much as with Pearson's r, which it completely ruins the result.
+
+I will not re-run the calculations using the filtered data
+
+```{r}
+FilteredDENSSPP <- BirdsCensus %>% 
+  filter(TOTDENS <= UpperFenceTOTDENS & TOTSPP <= UpperFenceTOTSPP)
+
+Statistic <- c(cor(x = FilteredDENSSPP$TOTSPP, y = FilteredDENSSPP$TOTDENS),
+cor(x = FilteredDENSSPP$TOTSPP, y = FilteredDENSSPP$TOTDENS, method = "spearman"))
+
+data.frame(Method, Statistic)
+```
+
+Using the same filtering that was used for the scatter plots, the story is very different, with Pearson's R better describing the relationship between the variables.
+This exercise also highlights the challenges of highly skewed data, with the `TOTDENS` field being extremely skewed to the right shows that this can impact analyses down the line.
+
+The conclusion from these plots and statistics is that bird population density and diversity are somewhat related but still highly variable as shown in the scatter plots.
+This is intuitive when thinking about the ecological factors that influence the two; better population density likely suggests good habitat and reduced ecological pressures, which will most likely influence the number of species a site can be home to too.
+
+I will continue to use this filtered `TOTSPP` and `TOTDENS` dataset with the 34 removed observations for the remainder of the notebook as the outliers present in both fields have been shown to impact any results using the unfiltered values.
+
+### TOTSPP and TOTDENS by YEAR
+
+The first guiding question of this notebook asks if there are any trends in bird population densities and diversity across the temporal distribution of the data.
+Therefore, I will plot each variable as a scatter plot to explore the trends across time, and the results will inform further analyses.
+
+```{r}
+pSPPYearScatter <- ggplot(FilteredDENSSPP, aes(x = YEAR, y = TOTSPP))+
+  geom_point(alpha = 0.2, size = 1.5, colour = "darkslategray")+
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE, colour = "firebrick") +
+  labs(x = "Year of survey", y = "Total Observed Species", title = str_wrap("Total observed species by year of survey in the CBBC", 30), subtitle = "(34 outliers removed)")+
+  theme_bw()
+
+pDENSYearScatter <- ggplot(FilteredDENSSPP, aes(x = YEAR, y = TOTDENS))+
+  geom_point(alpha = 0.2, size = 1.5, colour = "darkslategray")+
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE, colour = "firebrick") +
+  labs(x = "Year of survey", y = expression(paste("Total Bird Density (n/km"^"2"*")")), title = str_wrap("Total Bird Density by year of survey in the CBBC", 30), subtitle = "(34 outliers removed)")+
+  theme_bw()
+
+pSPPDENSYearScatter <- pSPPYearScatter + pDENSYearScatter
+
+pSPPDENSYearScatter
+```
+
+Both plots do not clearly display any trends.
+However, in both plots, there is some increase in variability between the late 1960 and early 1980s, which correlates to the increase number of bird census surveys during this year.
+Therefore, I cannot confidently state whether there is a trend from either bird diversity or density over time using this dataset and these graphics.
+
+I can use the Pearson's r and Spearman's correlation statistics to further understand the dataset, but I expect the results will indicate week correlations.
+
+```{r}
+coeffsSP <- c(cor(FilteredDENSSPP$YEAR, FilteredDENSSPP$TOTSPP, method = "spearman"), cor(FilteredDENSSPP$YEAR, FilteredDENSSPP$TOTDENS, method = "spearman"))
+
+coeffsPE <- c(cor(FilteredDENSSPP$YEAR, FilteredDENSSPP$TOTSPP), cor(FilteredDENSSPP$YEAR, FilteredDENSSPP$TOTDENS))
+coeffsnames <- c("TOTSPP", "TOTDENS")
+
+data.frame(coeffsnames, coeffsSP, coeffsPE) %>% 
+  rename("Fields" = coeffsnames, "Spearman's" = coeffsSP, "Pearson's" = coeffsPE)
+```
+
+For both variables, all correlation values are less than +/- 0.3, which indicates no strong trends between the variables and the time series, which aligns with the analysis of the scatter plots above.
+Therefore, we have an answer for our first guiding question: [there is no strong relationship between population density or diversity of birds over time recorded during surveys within the CBBC.]{.underline}
+
+### TOTSPP and TOTDENS by WATER or HABTYPE
+
+The second guiding question relates to the variability of the numerical data across the multiple categorical values.
+Firstly, it asks if there are any differences between the population and density values when water is present or absent.
+
+To explore these relationships, I will use box plots on the grouped data to explore if there is any noticeable difference between the different categories.
+I will start with the WATER field.
+Again, I will be using the filtered dataset to avoid any influence by the outliers in either the population or density fields.
+
+```{r}
+pSPPWaterBoxplot <- FilteredDENSSPP %>% 
+  group_by(WATER) %>% 
+  mutate(WATER = as.factor(WATER)) %>%
+  ggplot(aes(x = fct_rev(WATER), y = TOTSPP, fill = fct_rev(WATER)))+
+  geom_boxplot()+
+  scale_fill_manual(values = c("steelblue","firebrick"))+
+  labs(x = "Presence of Water", y = "Total Observed Species", title = str_wrap("Total observed species by presence of Water of survey in the CBBC", 30), subtitle = "(34 outliers removed)")+
+  theme_bw()+
+  theme(legend.position = "none")
+
+pDENSWaterBoxplot <- FilteredDENSSPP %>% 
+  group_by(WATER) %>% 
+  mutate(WATER = as.factor(WATER)) %>% 
+  ggplot(aes(x = fct_rev(WATER), y = TOTDENS, fill = fct_rev(WATER)))+
+  geom_boxplot()+
+  scale_fill_manual(values = c("steelblue","firebrick"))+
+  labs(x = "Presence of Water", y = expression(paste("Total Bird Density (n/km"^"2"*")")), title = str_wrap("Total Bird Density by presence of Water of survey in the CBBC", 30), subtitle = "(34 outliers removed)")+
+  theme_bw()+
+  theme(legend.position = "none")
+
+pSPPDENSWaterBoxplot <- pSPPWaterBoxplot + pDENSWaterBoxplot
+
+pSPPDENSWaterBoxplot
+```
+
+These box plots show that the presence of water may be related to differences in the bird population diversity (`TOTSPP`), with generally more species observed when water is present.
+However, no clear relationship can be seen in the bird density variable.
+This is an interesting result as I predicted that high density seabird colonies would contribute to an increase in densities along the coast where water is present.
+However, as this chart shows, this is not the case and actually the presence of water does not appear to have a major impact on population density.
+However, my hypothesis regarding the increase diversity of bird species around water is supported by this chart, which aligns with what I know about wetlands having high ecological diversity.
+
+### TOTSPP and TOTDENS by HABTYPE
+
+The same methodology as with the `WATER` field can be done for the habitat type.
+
+```{r}
+pSPPHabBoxplot <- FilteredDENSSPP %>% 
+  group_by(HABTYPE) %>% 
+  ggplot(aes(x = fct_infreq(HABTYPE), y = TOTSPP, fill = fct_infreq(HABTYPE)))+
+  geom_boxplot()+
+  labs(x = "Habitat Type", y = "Total Observed Species", title = str_wrap("Total observed species by Habitat Type of survey in the CBBC", 30), subtitle = "(34 outliers removed)")+
+  theme_bw() +
+  theme(legend.position = "none")+
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+  scale_x_discrete(labels = label_wrap_gen(20))+
+  scale_fill_manual(values = c("darkolivegreen1","darkseagreen4","cornsilk", "darkgoldenrod1", "cornsilk4", "cadetblue"))
+
+pSPPHabBoxplot
+```
+
+By habitat type, there seems to be some variability between classes within the total observed species field.
+The two forested habitat types generally have the highest values, "broad-leaved" more than "conifer and mixed" stands, with open land having noticeably lower species counts than the other habitat types.
+The three classes that have the least values are around the middle, but the mixed type has less variation than the other classes.
+
+I will recreate the same plot using the density variable.
+
+```{r}
+pDENSHabBoxplot <-FilteredDENSSPP %>% 
+  group_by(HABTYPE) %>% 
+  ggplot(aes(x = fct_infreq(HABTYPE), y = TOTDENS, fill = fct_infreq(HABTYPE)))+
+  geom_boxplot()+
+  labs(x = "Habitat Type", y = expression(paste("Total Bird Density (n/km"^"2"*")")), title = str_wrap("Total Bird Density by Habitat Type of survey in the CBBC", 30), subtitle = "(34 outliers removed)")+
+  theme_bw() +
+  theme(legend.position = "none")+
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+  scale_x_discrete(labels = label_wrap_gen(20))+
+  scale_fill_manual(values = c("darkolivegreen1","darkseagreen4","cornsilk", "darkgoldenrod1", "cornsilk4", "cadetblue"))
+
+pDENSHabBoxplot
+```
+
+This plot shows a different story than with population diversity.
+Again, the broad-leaved forest class has a generally higher density values than the conifer/mixed forests, but the mixed plots have the highest population density, which is the opposite of the previous plot.
+Open land has the lowest overall density, but has some of the highest individual values, showcasing great diversity in this class.
+Urban ares are slightly higher than the forest values, which is curious, but perhaps the variability of habitat structure in urban spaces creates a better environment for higher population densities.
+Additionally, the forests may be hiding the true population sizes whereas the rather open urban spaces create a better environment for estimating bird population densities.
+Wetlands have generally average values but the IQR is very large as this class also exhibits greater variability than the other classes.
+
+I will plot the two charts next to eachother here.
+
+```{r}
+pSPPDENSHabBoxplot <- pSPPHabBoxplot + pDENSHabBoxplot
+pSPPDENSHabBoxplot
+```
+
+These plots shed some light on the previous assessments that discussed the relationship between population density and diversity.
+Earlier we noticed that these values are positively correlated, but upon further assessment, this relationship is, to an extent, dependent on further factors which include the Habitat type.
+Therefore, there may be a correlation between the two `TOTSPP` and `TOTDENS` fields, but because this is calculated across all habitat and water classes the true correlation is not clear.
+However, it would be beyond the scope of this project to explore how each and every variable affects the relationship between bird density and species.
+
+Returning to the guiding question; [the presence of water does impact the population diversity, but not the density, and the type of habitat the survey was completed in does impact the population density and population, but were not consistent across the two variables, with some habitat types having high species counts, but low density and vice verse.]{.underline}
 
 ## Part C: Spatial EDA
+
+The third guiding question is a broad question about the overall trends of bird population and density across different regions in Canada.
+
+Because this a relatively broad question, I will start by only looking at the population density and diversity by province and inform future analyses based on the results.
+
+### TOTSPP & TOTDENS chloropleth
+
+To begin, I will use chloropleth charts to show a some interesting trends in the data.
+Firstly, I want to see if any provinces stick out particularly having higher diversity or density of bird species.
+I will begin by acquiring province polygons from Natural Earth similar to in the first notebook.
+
+```{r}
+neprovs_url <- "https://naciscdn.org/naturalearth/50m/cultural/ne_50m_admin_1_states_provinces.zip"
+neprovs_zip <- here("data", "ne_50m_admin_1_states_provinces.zip")
+neprovs_dir <- here("data", "ne_50m_admin_1_states_provinces")
+
+
+
+
+# download the zip file (mode = "wb" matters on Windows, see below)
+download.file(neprovs_url, destfile = neprovs_zip, mode = "wb")
+
+# extract its contents into a folder of their own
+unzip(neprovs_zip, exdir = neprovs_dir)
+
+# find the .shp file among the extracted files, then read it
+neprovs_shp <- list.files(neprovs_dir, pattern = "\\.shp$", full.names = TRUE)
+neprovs_raw <- st_read(neprovs_shp) %>% 
+  filter(str_detect(adm1_code, "^CAN"))
+
+neprovs_raw %>% 
+  st_drop_geometry() %>% 
+  select(iso_3166_2)
+```
+
+So here are the thirteen provinces and territories of Canada.
+I uploaded the data the same way as in the first dataset, unpacked the shp, and filtered it only containing the Canadian provincial and territorial jurisdictions.
+This field in the NE dataset has a very similar classification as the CBBC, and I will adjust how they are formatted to align with the birds dataset values.
+
+```{r}
+neprovs <- neprovs_raw %>% 
+  rename("PROVINCE" = "iso_3166_2") %>% 
+  mutate(
+    PROVINCE = str_sub(PROVINCE, start = 4, end = 5)
+  ) %>% 
+  select(PROVINCE, geometry)
+
+neprovcodes <- neprovs$PROVINCE
+birdsprovcodes <- BirdsCensus %>% 
+  distinct(PROVINCE) %>% 
+  arrange(PROVINCE) %>% 
+  pull()
+
+neprovcodes
+birdsprovcodes
+```
+
+In this code chunk, I took the values outlied previously and used the `str_sub()` function to only keep the characters starting on the forth position in the string, and ending on the fifth position (i.e. the last two characters. I printed each value next to each other to inspect if there are any discrepancies. Newfoundland and Labrador is represented differently in the datasets, so I can change the shape file to represent the unique spelling in the CBBC.
+
+```{r}
+neprovs <- neprovs %>% 
+  mutate(
+    PROVINCE = replace_when(PROVINCE, (PROVINCE == "NL") ~ "NF")
+  )
+
+neprovcodes <- neprovs$PROVINCE
+birdsprovcodes <- BirdsCensus %>% 
+  distinct(PROVINCE) %>% 
+  arrange(PROVINCE) %>% 
+  pull()
+
+neprovcodes
+birdsprovcodes
+```
+
+Here I change the value in the shapefile from "NL" to "NF".
+
+Recall that the birds dataset does not have any values in PEI, so we will have to ensure that we consider this when charting the maps as a missing value/NA.
+
+Now, I can make a dataframe to store calculated provincial data using the filtered density and diversity data.
+I can make use of the `summarize()` function after grouping the data by the provincial codes.
+
+```{r}
+BirdsProv <- FilteredDENSSPP %>%
+  group_by(PROVINCE) %>% 
+  summarize(
+    meanSPP = mean(TOTSPP),
+    meanDENS = mean(TOTDENS),
+    medianSPP = median(TOTSPP),
+    medianDENS = median(TOTDENS),
+    minSPP = min(TOTSPP),
+    minDENS = min(TOTDENS),
+    maxSPP = max(TOTSPP),
+    maxDENS = max(TOTDENS),
+    n = n()
+  ) %>% 
+  st_drop_geometry()
+
+BirdsProv
+```
+
+I have created a range of values I may want to use for mapping, but I end up not using every calculated statistic.
+I have also dropped the geometry in this step to ensure that it joins properly with the shapefile.
+
+Now that the data is summarized across the provinces, I can join it with the shapefile to have a complete dataset ready for mapping.
+Since I dropped the geometry field in the CBBC in the previous step, the data is now has the multipolygon geometry inherited from the NE shapefile.
+
+```{r}
+neJoined <- neprovs %>%
+  full_join(BirdsProv, by = "PROVINCE")
+
+neJoined %>% 
+  st_drop_geometry()
+
+neJoined$geom
+```
+
+Here is the data ready to be used.
+Each province has a multipolygon field in the WGS 84 CRS, and summary statistics from the filtered dataset from before (with the 34 outliers omitted).
+
+#### TOTSPP by PROVINCE
+
+Because earlier in the notebook I explained how these variables are skewed, and while I did try to compensate for this by removing any extreme outliers, I will continue to avoid using mean values as they have a tendency of being more impacted by non-normal distributions.
+Therefore, I will start by charting the median and max values across provinces for each of `TOTSPP` and `TOTDENS`, starting with the former.
+
+```{r}
+mSPPProv <- tm_shape(neJoined)+
+  tm_polygons(
+    fill = c("medianSPP","maxSPP"),
+    fill.legend = tm_legend(title = "Species", position = tm_pos_in("right", "top")),
+    fill.scale = list(tm_scale_intervals(
+      n = 5,
+      breaks = c(-Inf, 10, 12, 14, 16, Inf),
+      values       = "brewer.yl_gn_bu",
+      value.na     = "grey60",
+      label.na     = "No data"
+    ),
+    tm_scale_intervals(
+      breaks = c(-Inf, 25, 30, 35, 40, 45),
+      values       = "brewer.yl_gn_bu",
+      value.na     = "grey60",
+      label.na     = "No data"
+    ))
+  ) +
+  tm_title("Species Observed by Province in CBBC", position = tm_pos_out("center", "top")) +
+  tm_scalebar(position = c("left", "bottom")) +
+  tm_compass(position = c("left", "top")) +
+  tm_credits("Source: ECCC, Natural Earth", position = c("LEFT", "BOTTOM"))+
+  tm_layout(panel.labels = c("Median", "Max"))
+
+mSPPProv
+
+
+
+```
+
+The median values across the provinces is very interesting an shows that bird biodiversity across provinces are not uniform.
+Notably, Ontario, Newfoundland and Labrador, and New Brunswick have very high median species diversity in their surveys, while Saskatchewan, the Yukon and the North-West Territories have relatively low median values.
+However, we can see that Ontario remains the province with the survey with the highest survey species count, with Alberta and Quebec also having high max values, and Newfoundland and Labrador having a moderate maximum species count despite a high median value.
+The Yukon remains in the lowest bin with the lowest maximum species count.
+Therefore, this information can potentially inform an assessment that Ontario, Newfoundland and Labrador, and New Brunswick have consistently diverse bird populations, Quebec has low species diversity but can occasionally see high peak diversity values, meanwhile the Territories have limited diversity in bird species.
+
+One interesting relationship that is very clearly present is the increased species counts in both median values and max values between the southern provinces and northern territories.
+This is curious but aligns with biological prinicples as harsh northern habitats tend to favour smaller numbers of generalist species, whereas more hospitable southern habitats can host a wider variety of specialist species.
+I will explore this relationship after exploring first the density field.
+
+#### TOTDENS by PROVINCE
+
+```{r}
+mDENSProv <- tm_shape(neJoined)+
+               tm_polygons(
+                 fill = c("medianDENS","maxDENS"),
+                 fill.scale = list(tm_scale_intervals(
+                   breaks = c(-Inf, 100, 200, 300, 400, 500, Inf),
+                   values       = "brewer.yl_gn_bu",
+                   value.na     = "grey60",
+                   label.na     = "No data",
+                 ),
+                 tm_scale_intervals(
+                   breaks = c(-Inf, 250, 500, 750, 1000, 1250, Inf),
+                   values       = "brewer.yl_gn_bu",
+                   value.na     = "grey60",
+                   label.na     = "No data",
+                 )),
+                 fill.legend = tm_legend(title = expression(paste("Density (n/km"^"2"*")")), position = tm_pos_in("right", "top")),
+               ) +
+               tm_title("Bird Density by Province in CBBC", position = tm_pos_out("center", "top")) +
+               tm_scalebar(position = c("left", "bottom")) +
+               tm_compass(position = c("left", "top")) +
+               tm_credits("Source: ECCC, Natural Earth", position = c("LEFT", "BOTTOM"))+
+  tm_layout(panel.labels = c("Median", "Max"))
+
+mDENSProv
+```
+
+Similar to the assessment of species diversity maps, these maps on the median density plot shows a similar story with a few provinces showing high median values, notably Nova Scotia with the highest and Ontario second.
+I mentioned previously that seabird colonies can have seriously high density counts and this could be contributing to Nova Scotia's very high median density values.
+Additionally, Ontario and Nova Scotia are the provinces the furthest south, which can influence bird density.
+This is starkly shown on the second plot with max bird density values, with a clear divide between the provinces and the territories (with the exception of Saskatchewan and Manitoba).
+
+This is an interesting conclusion as we can deduce that population density is also related to Latitude, similar to the species field.
+
+### TOTSPP and TOTDENS by Latitude
+
+In the previous sections, I remarked on the potential influence on latitude and the values in both the density and species columns.
+I can further investigate this relationship by creating a few scatter plots.
+
+```{r}
+
+pDENSLatScatter <- ggplot(FilteredDENSSPP, aes(y = TOTDENS, x = st_coordinates(FilteredDENSSPP)[,"Y"]))+
+  geom_point(alpha = 0.4, size = 1.5, colour = "darkslategray")+
+  geom_smooth(method = "lm", formula = y ~ x,se = FALSE)+
+  labs(x = "Latitude (WGS 84)", y = expression(paste("Density (n/km"^"2"*")")), title = str_wrap("Total Bird Density and Latitude in the CBBC", 30), subtitle = "34 outliers removed")+
+  theme_bw()
+
+pSPPLatScatter <- ggplot(FilteredDENSSPP, aes(y = TOTSPP, x = st_coordinates(FilteredDENSSPP)[,"Y"]))+
+  geom_point(alpha = 0.4, size = 1.5, colour = "darkslategray")+
+  geom_smooth(method = "lm", formula = y ~ x,se = FALSE)+
+  labs(x = "Latitude (WGS 84)", y = expression(paste("Total Species")), title = str_wrap("Total Observed Species and \nLatitude in the CBBC", 30), subtitle = "34 outliers removed")+
+  theme_bw()
+
+pLatScatter <- pSPPLatScatter + pDENSLatScatter
+
+pLatScatter
+
+
+coeffsSPLat <- c(cor(st_coordinates(FilteredDENSSPP)[,"Y"], FilteredDENSSPP$TOTSPP, method = "spearman"), cor(st_coordinates(FilteredDENSSPP)[,"Y"], FilteredDENSSPP$TOTDENS, method = "spearman"))
+
+coeffsPELat <- c(cor(st_coordinates(FilteredDENSSPP)[,"Y"], FilteredDENSSPP$TOTSPP), cor(st_coordinates(FilteredDENSSPP)[,"Y"], FilteredDENSSPP$TOTDENS))
+
+data.frame(coeffsnames, coeffsSPLat, coeffsPELat) %>% 
+  rename("Fields" = coeffsnames, "Spearman's" = coeffsSPLat, "Pearson's" = coeffsPELat)
+```
+
+As shown here, the relationship between bird population density and diversity and latitude does show some interesting patterns.
+Firstly, a linear model does show that bird density and diversity decreases as one moves more north, and the Spearman's correlation statistic shows that this is moderate correlation with a value of -0.41 for density, but only a -0.11 for species observed.
+Yet both scatter plots show a wedge shape, suggesting there is a limit to their values as one heads north, albeit the density plot demonstrates this pattern more strongly than the species chart.
+This is a curious relationship which we could not have discovered if it were not for the geographic component of the dataset.
+Finally, that one strange spatial outlier outlined in the first notebook is present again as a a clearly separated point to the left of the main cluster.
+
+I can chart that limit by taking the maximum value for each degree of latitude.
+This should show use that decreasing trend.
+I will remove that one strange value which I highlighted in the previous notebook as an error as this point in located well outside of Canadian jurisdiction boundaries.
+Therefore, with the other data removed from the previous sections, 35 outliers are now removed.
+
+```{r}
+FilteredLat <- FilteredDENSSPP %>% 
+  mutate(
+    latDegree = round(st_coordinates(FilteredDENSSPP)[,"Y"], 0)
+  ) %>% filter(latDegree != min(latDegree)) %>% 
+  group_by(latDegree) %>% 
+  summarize(
+    maxDENS = max(TOTDENS),
+    maxSPP = max(TOTSPP)
+  )
+```
+
+Here I created a new field with the latitude degrees by pulling the latitude values and rounding them to the nearest degree.
+Then I used the same summarize function as earlier to the max values.
+I can then plot these variables in a scatter plot to see any potential relationships.
+I also removed the minimum latitude value to remove that strange spatial outlier which I believe to be an error in the dataset.
+
+```{r}
+pMaxDENSLatScatter <- ggplot(FilteredLat, aes(y = maxDENS, x = latDegree))+
+  geom_point(alpha = 0.7, size = 1.5, colour = "darkslategray")+
+  geom_smooth(method = "lm", formula = y ~ x,se = FALSE, colour = "chocolate")+
+  labs(x = "Latitude (WGS 84)", y = expression(paste("Max Density (n/km"^"2"*")")), title = str_wrap("Max Bird Density at each Degree of Latitude in the CBBC", 30), subtitle = "35 outliers removed")+
+  theme_bw()
+
+pMaxSPPLatScatter <- ggplot(FilteredLat, aes(y = maxSPP, x = latDegree))+
+  geom_point(alpha = 0.7, size = 1.5, colour = "darkslategray")+
+  geom_smooth(method = "lm", formula = y ~ x,se = FALSE, colour = "chocolate")+
+  labs(x = "Latitude (WGS 84)", y = expression(paste("Max Density (n/km"^"2"*")")), title = str_wrap("Max Observed Bird Species at each Degree of Latitude in the CBBC", 30), subtitle = "35 outliers removed")+
+  theme_bw()
+
+pMaxLatScatter <- pMaxSPPLatScatter + pMaxDENSLatScatter
+pMaxLatScatter
+
+coeffsSPMaxLat <- c(cor(FilteredLat$maxSPP, FilteredLat$latDegree, method = "spearman"),cor(FilteredLat$maxDENS, FilteredLat$latDegree, method = "spearman"))
+
+coeffsPEMaxLat <- c(cor(FilteredLat$maxSPP, FilteredLat$latDegree),cor(FilteredLat$maxDENS, FilteredLat$latDegree))
+
+
+data.frame(coeffsnames, coeffsSPMaxLat, coeffsPEMaxLat) %>% 
+  rename("Fields" = coeffsnames, "Spearman's" = coeffsSPMaxLat, "Pearson's" = coeffsPEMaxLat)
+```
+
+For the density, a clear linear trend is seen here, with a Spearman's correlations statistic of -0.92.
+This is a very strong negative correlation, and it seems I have unearthed a very interesting relationship in this data.
+Basically what this is saying is that there is a practical maximum bird population density that decreases as one travels north.
+But with the previous scatter plot, it shows that there is a range of density populations that occur at each given latitude, which is why the correlation statistic was not very strong, since there is still a lot of variation across the density values.
+However, when looking at just the maximum values, this correlation statistic jumps to almost -1, which describes a near perfect negative correlation.
+Therefore, we can assume that as one travels north in Canada, you can find varying densities, but the maximum will not exceed this theoretical limit.
+One can also mathematically define this limit as an equation.
+
+There appears to also have a strong relationship between the max number of species observed and the plot latitude, but the residuals appear much larger than with the density variable.
+This is reflected in the correlation statistic, which is slightly less than the density variable, but still suggests a strong negative correlation between max species and latitude.
+Therefore, not only is it likely one would find less birds as one travels north, the diversity of species is also likely to be less.
+
+### TOTSPP & TOTDENS over YEAR by PROVINCE
+
+One final assessment I want to complete before concluding this notebook is exploring the population trends over time by province.
+I explored the relationship between both density and diversity variables by YEAR previously with limited results, but perhaps variance across provinces diluted the results and this is the reason for the limited correlation across the whole dataset.
+
+Again, I will look at the filtered dataset with 34 outliers removed and create a matrix showing the correlation between the two variables and YEAR across the 12 provinces and territories.
+
+```{r}
+provCor <- FilteredDENSSPP %>% 
+  group_by(PROVINCE) %>% 
+  summarize(
+    corSPP = cor(TOTSPP, YEAR, method = "spearman"),
+    corDENS = cor(TOTDENS, YEAR, method = "spearman"),
+    n = n()
+  ) %>% 
+  st_drop_geometry() %>% 
+  arrange(desc(n))
+
+provCor
+```
+
+The correlation does not calculate for the Yukon since the number of surveys collected there does not allow for the proper correlation statistic to be collected.
+This is to be expected since only 4 surveys were collected in the Yukon.
+We need to be careful with this data as the unequal distribution of data across the provinces can really impact the data integrity and is already throwing red flags with there not being enough data to calculate for all the jurisdictions in the dataset.
+
+Regardless, we can plot each of these statistics on a chloropleth map and show how the correlations are distributed.
+
+```{r}
+neCorJoined <- neprovs %>%
+  full_join(provCor, by = "PROVINCE")
+
+mCorProv <- tm_shape(neCorJoined)+
+  tm_polygons(
+    fill = c("corSPP", "corDENS"),
+    fill.scale = tm_scale_intervals(
+      n = 5,
+      breaks = c(-0.6, -0.3, 0, 0.3, 0.6),
+      values       = "pu_gn_div",
+      value.na     = "grey60",
+      label.na     = "No data",
+      label.format = tm_label_format(text.separator = "to"), 
+      midpoint = 0
+    ),
+    fill.legend = tm_legend(title = "Spearman's \nCorrelation", position = tm_pos_in("right", "top"))
+  ) +
+  tm_title("Spearman's Correlation of Species Diversity by Province in CBBC") +
+  tm_scalebar(position = c("left","bottom")) +
+  tm_compass(position = c("left", "top")) +
+  tm_credits("Source: ECCC, Natural Earth", position = c("LEFT", "BOTTOM"))+
+  tm_layout(panel.labels = c("Species", expression(paste("Density (n/km"^"2"*")"))))
+
+mCorProv
+
+
+```
+
+Here was can see there is quite a bit of variation between provinces in their correlation between bird population density and diversity.
+Breaking it down, for species counts, the highest positive correlation is Newfoundland and Labrador, with a moderate correlation between species counts and year, with Alberta also exhibiting a moderate positive correlation, meanwhile New Brunswick and Nunavut showing moderate declines.
+Furthermore, in terms of density, Nova Scotia and Quebec exhibit moderate positive correlations, and the Yukon showing moderate negative correlations.
+
+Tying this in with the previous plots, recall that Nova Scotia had high median Bird density values, which according to this map, have increased over the temporal period of the survey, meanwhile recall the Territories exhibited generally lower values for both density and diversity, with the exception of the Nunavut which had a moderately high species diversity.
+However, as shown here, the territories may have only a few, potentially vulnerable bird populations as Nunavut's species diversity is showing a tendency to decrease across the temporal frame of this dataset, and the North West Territories' bird density as well.
+
+However, as noted with the case of the Yukon, some of these point sets are very small, so calculating and displaying the correlation between variables with only a handful of values can present invalid data.
+Such is the case for the territories with only 42 observations across all three jurisdictions.
+Additionally, the strong correlation shown for Newfoundland and Labrador may also be impacted by this as there are only 10 surveys conducted in this province throughout the whole database.
+Therefore, I lead into the final section.
+
+### Chloropleth caveats
+
+One caveat to these chloropleth plots that I did not mention is the distribution of surveys across the provinces.
+I did not mention this because I wanted to see if there was going to be severe reporting bias that will prop up the values of the most surveyed provinces in the dataset and if it would be immediately noticeable in the plots.
+When plotting the provinces based on the number of surveys, it becomes clear that the data seen above does not paint the whole picture.
+
+This following plot exemplified this using 4 equal bins.
+
+```{r}
+mCountProv1 <- tm_shape(neJoined)+
+  tm_polygons(
+    fill = "n",
+    fill.scale = tm_scale_intervals(
+      n = 4,
+      values       = "brewer.yl_gn_bu",
+      value.na     = "grey60",
+      label.na     = "No data",
+    ),
+    fill.legend = tm_legend(title = "Survey Counts")
+  ) +
+  tm_title("Surveys in each Province in CBBC") +
+  tm_scalebar(position = c("left","bottom")) +
+  tm_compass(position = c("left", "top")) +
+  tm_credits("Source: ECCC, Natural Earth", position = c("left", "bottom"))
+
+mCountProv1
+```
+
+As mentioned above, I warned about the implications of one province having almost half of the surveys in the dataset.
+The results in the chloropleth maps above showcase this precisely.
+In every plot, Ontario was among the highest values, across Median and Maximum Diversity and Density.
+While Ontario is known for wide variety of bird species and strong bird populations, can the results from this notebook truly tell an accurate tale of that bird population dynamics are strong in this province, or is it just the reporting bias impacting the results?
+
+Here is a map with different bin widths to better show the other variation across provinces.
+
+```{r}
+mCountProv2 <- tm_shape(neJoined)+
+    tm_polygons(
+      fill = tm_vars(c("n","n")),
+      fill.scale = list(tm_scale_intervals(
+        values       = "brewer.yl_gn_bu",
+        value.na     = "grey60",
+        label.na     = "No data",
+      ),tm_scale_intervals(
+        n = 6,
+        breaks = c(0, 20, 40, 60, 80, 100, Inf),
+        values       = "brewer.yl_gn_bu",
+        value.na     = "grey60",
+        label.na     = "No data",
+      )),
+      fill.legend = tm_legend(title = "Surveys", position = tm_pos_in("right", "top")),
+    ) +
+    tm_title("Surveys in each Province in CBBC") +
+    tm_scalebar(position = c("left","bottom")) +
+    tm_compass(position = c("left", "top")) +
+    tm_credits("Source: ECCC, Natural Earth", position = c("LEFT", "BOTTOM"))+
+  tm_layout(panel.show = FALSE)
+
+mCountProv2
+
+
+```
+
+Here the variation between provinces is more visible, which reflect some of the trends I outlined above, for example Saskatchewan having lower median values for both diversity and density may be attributed by lower survey counts among the southern provinces.
+Nevertheless, while the data is not perfect, it has still shown some interesting trends and can still be useful for exploring the country's bird population metrics.
+
+# Conclusion
+
+During the course of this notebook, I explored a cleaned version of the Canadian Breeding Bird Census data from ECCC.
+In part A, I used various techniques and graphics to examine the variables within this dataset, and made assessments on their distribution and any interesting or concerning trends I saw.
+Once I explored each variable in length, I begin using these fields to address the three guiding questions outlined at the beginning of the notebook.
+
+In part B, I used various techniques to explore how the variables interact with each other in the dataset and made inferences on the results.
+Before beginning with the guiding questions, I decided to investigate the relationship between species counts and bird density and found that the Spearman's correlation statistic showed a moderate positive relationship between the two, which was reflected by Pearson's R when extreme outliers were removed.
+I then began to answer the guiding questions.
+The first guiding question asked if there was a relationship between both bird population metrics (Total observed species, and total bird density) and the time series recorded in the year column.
+I began by charting the variables in scatter plots, then used correlation statistics to answer the question.
+I concluded that despite differences in correlation statistics between Pearson's R and Spearman methods, there was no strong relationship between the metrics and the year collected.
+I then explored if there were meaningful differences between the metrics across two categorical variables, the presence of water, and habitat type.
+I discovered interesting trends associated with these categorical variables, such as how species counts tended to be higher near water, but density amounts did not show the same trend.
+I also found that the two variables again differed depending on habitat type, for example, density was relatively higher in mixed habitats, but this habitat type had overall lower species counts, and how broad-leafed forests had higher density and diversity than conifer forests.
+
+In part C, I discovered some curious regional trends in Bird Density and Diversity.
+The median values showed significant variation across the provinces, and by using mapping capabilities, I discovered an interesting bird density downward trend at northern latitudes.
+By examining the density values as latitude values increased, I discovered clear density and diversity limits as the plots went further north.
+I also outlined potential correlation between these values over time, and noticed how certain parts of the country may be experiencing different trends in their bird populations over time, but that these correlation statistics may be severely impacted by unequal distributions of data across the provinces.
+This answers the third and final guiding question, examining if there are any regional trends in these two metrics.
+Finally, I concluded this section outlining a major issue with this dataset, the unequal distribution of data across the provinces.
+I once again used plotting to show how the variation in census counts in each province can result in unreliable data.
+
+I conclude this notebook by recommending that more equally distributed data be used for future assessment of bird populations in Canada as clear challenges with this data involving extreme outliers and unequal data across jurisdictions can cause data integrity issues.
+Despite this I discovered some trends in the data and was able to answer the guiding questions outlined in the introduction thoroughly.
+
+[AI Disclosure] No AI tools were involved in the making of this notebook.
+
+#### Save figures to disk
+
+Run this code chunk to save all figures to disk.
+
+```{r}
+if (!file.exists(here("data/plots"))){
+  dir.create(file.path(here("data"), "plots"))
+}
+
+
+#part a
+#YEAR
+ggsave(here("data/plots", "pYearBoxplot.png"), pYearBoxplot)
+ggsave(here("data/plots", "pYearHist.png"), pYearHist)
+ggsave(here("data/plots", "pYearHistFilter.png"), pYearHistFilter)
+#TOTDENS
+ggsave(here("data/plots", "pDENSHist.png"), pDENSHist)
+ggsave(here("data/plots", "pDENSHistFilter.png"), pDENSHistFilter)
+#TOTSPP
+ggsave(here("data/plots", "pSPPHist.png"), pSPPHist)
+ggsave(here("data/plots", "pSPPHistFilter.png"), pSPPHistFilter)
+#HABTYPE
+ggsave(here("data/plots", "pHabCount.png"), pHabCount)
+#PROVINCE
+ggsave(here("data/plots", "pProvCount.png"), pProvCount)
+
+
+#part b
+#TOTDENS v TOTSPP
+ggsave(here("data/plots", "pSPPDENSHistFilter.png"), pSPPDENSHistFilter)
+ggsave(here("data/plots", "pSPPDENSScatterFilter.png"), pSPPDENSScatterFilter)
+ggsave(here("data/plots", "pSPPDENSScatter.png"), pSPPDENSScatter)
+#TOTDENS/SPP v WATER
+ggsave(here("data/plots", "pDENSWaterBoxplot.png"), pDENSWaterBoxplot)
+ggsave(here("data/plots", "pSPPWaterBoxplot.png"), pSPPWaterBoxplot)
+ggsave(here("data/plots", "pSPPDENSWaterBoxplot.png"), pSPPDENSWaterBoxplot)
+#TOTDENS/SPP v HABTYPE
+ggsave(here("data/plots", "pDENSHabBoxplot.png"), pDENSHabBoxplot)
+ggsave(here("data/plots", "pSPPHabBoxplot.png"), pSPPHabBoxplot)
+ggsave(here("data/plots", "pSPPDENSHabBoxplot.png"), pSPPDENSHabBoxplot)
+#TOTDENS/SPP v YEAR
+ggsave(here("data/plots", "pDENSYearScatter.png"), pDENSYearScatter)
+ggsave(here("data/plots", "pSPPYearScatter.png"), pSPPYearScatter)
+ggsave(here("data/plots", "pDENSSPPYearScatter.png"), pSPPDENSYearScatter)
+
+
+#part c
+ggsave(here("data/plots", "pDENSLatScatter.png"), pDENSLatScatter)
+ggsave(here("data/plots", "pSPPLatScatter.png"), pSPPLatScatter)
+ggsave(here("data/plots", "pLatScatter.png"), pLatScatter)
+ggsave(here("data/plots", "pMaxDENSLatScatter.png"), pMaxDENSLatScatter)
+ggsave(here("data/plots", "pMaxSPPLatScatter.png"), pMaxSPPLatScatter)
+ggsave(here("data/plots", "pMaxLatScatter.png"), pMaxLatScatter)
+#tmap
+tmap_save(mCorProv, here("data/plots", "mCorProv.png"))
+tmap_save(mCountProv1, here("data/plots", "mCountProv1.png"))
+tmap_save(mCountProv2, here("data/plots", "mCountProv2.png"))
+tmap_save(mDENSProv, here("data/plots", "mDENSProv.png"))
+tmap_save(mSPPProv, here("data/plots", "mSPPProv.png"))
+```

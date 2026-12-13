@@ -149,8 +149,9 @@ A few `NA` values appeared in the previous code-chunk for the `STANDAGE` field, 
 
 ```{r}
 BirdsCensusCond %>% 
+  select(-RECNO) %>% 
   summarise(across(everything(), ~ sum(is.na(.x)))) %>% 
-  pivot_longer(everything(), names_to = "Field Name", values_to = "Count")
+  pivot_longer(everything(), names_to = "Field Name", values_to = "Missing Values")
 ```
 
 From this we notice we are missing a lot of values in the `HABCODE1` field and the majority of the values in the `STANDAGE` field are `NA`.
@@ -313,8 +314,10 @@ BirdsCensusCleaned <- BirdsCensusCond %>%
     #fix lat and long format
     LATDD = str_split_i(LAT_N, pattern = "\\.",1),
     LATMM = str_split_i(LAT_N, pattern = "\\.",2),
-    LATSS = ifelse(!is.na(str_split_i(LAT_N, pattern = "\\.",3)), str_split_i(LAT_N, pattern = "\\.",3), "00"),
-    LATITUDE = as.numeric(LATDD) + (as.numeric(LATMM)/60) + (as.numeric(LATSS)/3600),
+    LATSS = ifelse(!is.na(str_split_i(LAT_N, pattern = "\\.",3)),
+                   str_split_i(LAT_N, pattern = "\\.",3), "00"),
+    LATITUDE = as.numeric(LATDD) + (as.numeric(LATMM)/60) + 
+      (as.numeric(LATSS)/3600),
     LONGDD = str_split_i(LONG_W, pattern = "\\.",1),
     LONGMM = str_split_i(LONG_W, pattern = "\\.",2),
     LONGSS = ifelse(!is.na(str_split_i(LONG_W, pattern = "\\.",3)), str_split_i(LONG_W, pattern = "\\.",3), "00"),
@@ -572,8 +575,6 @@ BirdsSPCond %>%
 
 BirdsSPCond %>% 
   filter(is.na(CODE))
-
-
 ```
 
 Diving into the data, we see that there are a few Redpoll sp.
@@ -752,13 +753,13 @@ Alright, this dataset is looking very clean and tidy, lets go through the checkl
 3.  Each cell contains a single atomic value
 
     Yes, each cell contains just one atomic value.
-    
+
 ## Save Files as rds objects
+
 ```{r}
 saveRDS(BirdsJoinedFinal, here("data", "BirdsJoined.rds"))
 saveRDS(BirdsCensusFinal, here("data", "BirdsCensus.rds"))
 ```
-
 
 ## Conclusion
 

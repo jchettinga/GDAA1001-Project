@@ -13,7 +13,16 @@ The project uses Canadian Breeding Bird Census dataset from ECCC.
 All use of the data is for educational use only.
 
 How to use:
-Each markdown file is designed to run within a R-project
+Each markdown file is designed to run within a R-project and was created within the following versions
+- R: 4.6.1
+- jsonlite: 2.0.0
+- stringr: 1.6.0
+- tidyverse: 2.0.0
+- ggplot2: 4.0.3
+- here: 1.0.2
+- patchwork: 1.3.2
+- sf: 1.1-3
+- tmap: 4.4-1
 
 Before running the files, organize the project with the following structure:
 
